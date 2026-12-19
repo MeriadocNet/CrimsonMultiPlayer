@@ -1,0 +1,208 @@
+using System.Text.Json;
+
+namespace CrimsonCoop.PanelApp;
+
+internal sealed class SteamModeForm : Form
+{
+    private readonly Func<string, string, bool, Task<string?>> prepare;
+    private readonly TextBox address = Style.Entry("服务器域名或 IP 和端口", 259);
+    private readonly TextBox nickname = Style.Entry("昵称", 20);
+    private readonly ComboBox saved = new()
+    {
+        AccessibleName = "已保存的服务器", DropDownStyle = ComboBoxStyle.DropDownList,
+        FlatStyle = FlatStyle.Flat, DrawMode = DrawMode.OwnerDrawFixed,
+        BackColor = Style.Ground, ForeColor = Style.Ink,
+        Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = Padding.Empty
+    };
+    private readonly CheckBox cloud = new()
+    {
+        Text = "已关闭 Steam 云同步，同意临时切换存档并在退出后恢复单人档",
+        ForeColor = Style.Ink, Dock = DockStyle.Fill, Margin = Padding.Empty, Cursor = Cursors.Hand
+    };
+    private readonly Label countdown = Style.TextLabel("", Style.Gold, align: ContentAlignment.MiddleRight);
+    private readonly Label message = Style.TextLabel("上次退出后未能回传进度？请用原服务器和昵称补传。", Style.Subtle, 9.5f);
+    private readonly Button retry = Style.ActionButton("补传");
+    private readonly Button solo = Style.ActionButton("单人游戏");
+    private readonly Button join = Style.ActionButton("多人联机", true);
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
+    private long deadline;
+    private bool busy, selecting;
+
+    internal SteamModeForm(Func<string, string, bool, Task<string?>> prepare)
+        : this(prepare, new Favorites(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrimsonCoop"))) { }
+
+    internal SteamModeForm(Func<string, string, bool, Task<string?>> prepare, Favorites favorites)
+    {
+        this.prepare = prepare;
+        SuspendLayout();
+        Style.Theme(this, "红色沙漠  ·  选择游戏模式", new Size(600, 460));
+        MaximizeBox = MinimizeBox = false;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        AutoScroll = true;
+        Padding = new Padding(24, 14, 24, 18);
+        address.Text = Bridge.DefaultServer;
+        nickname.Text = "User0";
+        saved.Items.Add("手动填写");
+        try
+        {
+            favorites.Load();
+            saved.Items.AddRange(favorites.Entries);
+            if (saved.Items.Count == 1) saved.Items[0] = "暂无收藏，可直接填写服务器";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            saved.Items[0] = "无法读取收藏，可直接填写服务器";
+        }
+        saved.SelectedIndex = 0;
+        saved.DropDown += (_, _) => ResetIdle();
+        saved.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0) return;
+            bool highlight = (e.State & (DrawItemState.Selected | DrawItemState.ComboBoxEdit)) == DrawItemState.Selected;
+            using var background = new SolidBrush(highlight ? Style.Edge : Style.Ground);
+            e.Graphics.FillRectangle(background, e.Bounds);
+            var box = Rectangle.Inflate(e.Bounds, -LogicalToDeviceUnits(6), 0);
+            TextRenderer.DrawText(e.Graphics, saved.Items[e.Index]?.ToString(), saved.Font, box, Style.Ink,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine |
+                TextFormatFlags.NoPrefix);
+        };
+        saved.SelectedIndexChanged += (_, _) =>
+        {
+            if (saved.SelectedItem is Favorite item)
+            {
+                selecting = true;
+                address.Text = item.Address;
+                nickname.Text = item.Name;
+                selecting = false;
+            }
+            ResetIdle();
+        };
+        address.TextChanged += Edited;
+        nickname.TextChanged += Edited;
+        cloud.CheckedChanged += (_, _) => { join.Enabled = cloud.Checked && !busy; ResetIdle(); };
+        join.Enabled = false;
+        solo.Click += (_, _) => Finish(DialogResult.Cancel);
+        join.Click += async (_, _) => await Submit(false);
+        retry.Click += async (_, _) => await Submit(true);
+        AcceptButton = CancelButton = solo;
+
+        static Control Row(string title, Control field) =>
+            Style.Cols((78, Style.TextLabel(title, Style.Subtle)), (0, field));
+        var fields = Style.Rows((42, Row("收藏", saved)), (42, Row("服务器", Style.Box(address))),
+            (42, Row("昵称", Style.Box(nickname))),
+            (0, Style.TextLabel("同一电脑上请固定昵称，换昵称会创建新的角色档。", Style.Jade, 9.5f)));
+        fields.Padding = new Padding(16, 8, 16, 6);
+        fields.BackColor = Style.Surface;
+        var heading = Style.Cols((0, Style.TextLabel("选择游戏模式", Style.Ink, 16, true)), (220, countdown));
+        retry.Margin = new Padding(10, 8, 0, 8);
+        solo.Margin = new Padding(0, 3, 6, 3);
+        join.Margin = Padding.Empty;
+        var joinFrame = Style.Rows((0, join));
+        joinFrame.BackColor = Style.Edge;
+        joinFrame.Padding = new Padding(1);
+        joinFrame.Margin = new Padding(6, 3, 0, 3);
+        Controls.Add(Style.Rows((44, heading),
+            (40, Style.TextLabel("默认服务器为新角色提供初始存档。单人档自动备份，联机进度在退出后回传。", Style.Subtle,9.5f)),
+            (178, fields), (42, cloud), (0, Style.Cols((0, message), (94, retry))),
+            (54, Style.Cols((0, solo), (0, joinFrame)))));
+        timer.Tick += (_, _) => TickIdle();
+        ResumeLayout(true);
+    }
+
+    private void Edited(object? sender, EventArgs e)
+    {
+        if (!selecting && saved.SelectedIndex != 0) saved.SelectedIndex = 0;
+        ResetIdle();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        saved.ItemHeight = LogicalToDeviceUnits(29);
+        AutoScrollMinSize = LogicalToDeviceUnits(new Size(532, 420));
+        var area = Screen.FromControl(this).WorkingArea;
+        if (Width > area.Width || Height > area.Height)
+        {
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            CenterToScreen();
+        }
+        solo.Focus();
+        ResetIdle();
+        timer.Start();
+    }
+
+    private void ResetIdle()
+    {
+        if (busy) return;
+        deadline = Environment.TickCount64 + 60_000;
+        TickIdle();
+    }
+
+    private void TickIdle()
+    {
+        if (busy) return;
+        long seconds = (deadline - Environment.TickCount64 + 999) / 1000;
+        if (seconds <= 0) Finish(DialogResult.Cancel);
+        else countdown.Text = $"{seconds} 秒后进入单人游戏";
+    }
+
+    private void Finish(DialogResult result)
+    {
+        if (busy) return;
+        timer.Stop();
+        DialogResult = result;
+        Close();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (busy) { e.Cancel = true; DialogResult = DialogResult.None; }
+        else if (DialogResult != DialogResult.OK) DialogResult = DialogResult.Cancel;
+    }
+
+    private async Task Submit(bool uploadOnly)
+    {
+        if (busy || (!uploadOnly && !cloud.Checked)) return;
+        ResetIdle();
+        string server = Bridge.Normalize(address.Text.Trim()) ?? "", name = nickname.Text.Trim();
+        message.ForeColor = Style.Coral;
+        if (!Bridge.ValidEndpoint(server) || server.StartsWith('['))
+        {
+            message.Text = "请填写域名或 IP 和端口，例如 127.0.0.1:31337。";
+            address.Focus();
+            return;
+        }
+        if (!Bridge.ValidName(name))
+        {
+            message.Text = "昵称可用 1–20 个汉字、字母、数字、下划线或短横线。";
+            nickname.Focus();
+            return;
+        }
+        timer.Stop();
+        busy = true;
+        address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = join.Enabled = retry.Enabled = false;
+        countdown.Text = "请稍候";
+        message.ForeColor = Style.Gold;
+        message.Text = uploadOnly ? "正在补传上次存档，请勿关闭游戏。" : "正在准备联机角色和独立存档，请稍候。";
+        string? error;
+        try { error = await prepare(server, name, uploadOnly); }
+        catch (Exception) { error = "准备失败，请检查连接后重试。"; }
+        busy = false;
+        if (error == null && !uploadOnly) { Finish(DialogResult.OK); return; }
+        address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = retry.Enabled = true;
+        join.Enabled = cloud.Checked;
+        message.Text = error ?? "补传成功。可以选择游戏模式了。";
+        message.ForeColor = error == null ? Style.Jade : Style.Coral;
+        solo.Focus();
+        ResetIdle();
+        timer.Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) timer.Dispose();
+        base.Dispose(disposing);
+    }
+}
