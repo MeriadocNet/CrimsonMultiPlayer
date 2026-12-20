@@ -16,4 +16,5 @@
     <EmbeddedResource Include="../../.work/mod-runtime.zip" LogicalName="CrimsonCoop.ModRuntime.zip"
                       Condition="'$(ModRuntimePath)'==''" />
   </ItemGroup>
+  <ItemGroup><ProjectReference Include="../Journal/Journal.csproj" /></ItemGroup>
 </Project>

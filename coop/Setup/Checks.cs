@@ -11,6 +11,26 @@ class Checks {
     string bin=Path.Combine(temp,"bin64");
     Directory.CreateDirectory(bin);
     try{
+      var root=Path.Combine(temp,"DMM");
+      string manager=Setup.PrepareManager(root);
+      Assert(File.Exists(manager)&&Directory.GetFiles(Path.Combine(root,"Import"),"*.zip").Length==1);
+      Assert(manager==Setup.PrepareManager(root));
+      Assert(Setup.ManagerNotice(manager).Contains(manager) &&
+             Setup.ManagerNotice(manager).Contains(Setup.CceArchive(manager)) &&
+             File.Exists(Setup.CceArchive(manager)));
+      Console.WriteLine("PASS completion notice uses actual DMM executable and CCE archive");
+      Setup.SyncPlugin(root,false);
+      Setup.SyncPlugin(root,false);
+      var plugin=Path.Combine(root,"mods","CrimsonMultiPlayer","CrimsonCoop.asi");
+      Assert(Setup.Hash(plugin)==Release.Files["CrimsonCoop.asi"]);
+      Setup.SyncPlugin(root,true);
+      Assert(!File.Exists(plugin));
+      Console.WriteLine("PASS DMM multiplayer ASI install, hash, reuse and removal");
+      File.AppendAllText(manager,"modified");
+      bool blocked=false;
+      try{Setup.PrepareManager(root);}catch(IOException){blocked=true;}
+      Assert(blocked);
+      Console.WriteLine("PASS pinned portable DMM, CCE inbox, reuse and changed manager refusal");
       File.Copy(game,Path.Combine(bin,"CrimsonDesert.exe"));
       string legacy=Path.Combine(game.Substring(0,game.LastIndexOf(Path.DirectorySeparatorChar)),"CrimsonCoop");
       if(File.Exists(Path.Combine(legacy,"installed.json"))){

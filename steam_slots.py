@@ -1,6 +1,7 @@
 """Scoped 4090 Steam save handoff. The caller gates startup and confirms Cloud is off."""
 from contextlib import ExitStack
 import ctypes
+import json
 from ctypes import wintypes
 import os
 from pathlib import Path
@@ -289,12 +290,25 @@ class Swap:
         self.restored = True
         self._clear()
 
+    def _exit_receipt(self, records):
+        # Content differs from login. A regular checkpoint can also cause this.
+        before = self.original[2][1]
+        changed = [name for name, (_, values) in records.items()
+                   if name not in before or
+                   values["save.save"][0] != before[name][1]["save.save"][0]]
+        try:
+            with (self.run / "exit-save.json").open("x", encoding="ascii") as out:
+                json.dump({"changed_since_login": changed}, out)
+        except OSError:
+            pass  # Optional diagnostics must never interrupt progress upload.
+
     def _sync(self):
         new = self.work / "New"
         state = _slot_set(new)
         _require(_profile(self.profile, self.account) == self.original, "profile_changed")
         if not state[1]:
             _require(not self.original[2][1], "missing_progress")
+            self._exit_receipt({})
             return
         staged = self.run / "Returned"
         copied = _copy_pairs(new, staged, state[1])
@@ -315,6 +329,7 @@ class Swap:
             if had_account and not os.path.lexists(destination):
                 slots._move(previous, destination)
             raise
+        self._exit_receipt(copied[1])
 
     def __exit__(self, *_):
         try:

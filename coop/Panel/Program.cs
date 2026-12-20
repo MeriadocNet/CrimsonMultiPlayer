@@ -16,11 +16,29 @@ internal static class Program
         }
         var surface=GameSurface.Parse(args);
         if(args.Length>2 && surface==null) return;
+        if(surface!=null && Environment.GetEnvironmentVariable("CRIMSON_STEAM_MOD")=="1" &&
+           Environment.GetEnvironmentVariable("CRIMSON_WORLD_ROLE")=="guest")
+            ClientAccess.Grant=ReadGrant(surface.GamePid);
         using var backend = new Bridge(surface!=null ? args[..2] : args);
         using var window = new MainWindow(backend, DataDirectory(),surface);
         Application.Run(window);
     }
 
+    internal static async Task<string?> ReadGrant(uint pid)
+    {
+        try
+        {
+            using var pipe=new System.IO.Pipes.NamedPipeClientStream(".","CrimsonGrant-"+pid,
+                System.IO.Pipes.PipeDirection.In,System.IO.Pipes.PipeOptions.CurrentUserOnly|System.IO.Pipes.PipeOptions.Asynchronous);
+            using var timeout=new CancellationTokenSource(10000);
+            await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
+            var bytes=new byte[64];
+            await pipe.ReadExactlyAsync(bytes,timeout.Token).ConfigureAwait(false);
+            return System.Text.Encoding.ASCII.GetString(bytes);
+        }
+        catch(Exception ex) when(ex is IOException or OperationCanceledException or TimeoutException or UnauthorizedAccessException)
+        { return null; }
+    }
     private static string DataDirectory()
     {
         // Keep server favorites shared with the early MOD dialog. Player saves
@@ -456,6 +474,7 @@ internal sealed partial class MainWindow : Form
         var connected = bridge.Connected;
         var busy = bridge.Busy;
         var state = connected ? bridge.State : null;
+        RenderParty(state);
         var me = bridge.Local;
         bool checking = worldCheck != null;
         bool idle = !checking && !busy && !connected;
@@ -503,7 +522,8 @@ internal sealed partial class MainWindow : Form
         remove.Enabled = idle && favorites.SelectedItem != null;
         chat.ReadOnly = !connected;
         send.Enabled = connected;
-        rally.Enabled = connected && me.InWorld && me.HasPosition && !me.Paused && state?.Rally == null;
+        rally.Visible = state?.Party==null;
+        rally.Enabled = rally.Visible && connected && me.InWorld && me.HasPosition && !me.Paused && state?.Rally == null;
         RenderInspection(checking);
         if (checking) return;
         game.Text = me.InWorld
@@ -541,7 +561,7 @@ internal sealed partial class MainWindow : Form
         team.Text = state == null ? "队伍   —" : $"队伍   {state.Members.Length} / {state.Capacity}";
         location.Text = me.InWorld && me.HasPosition
             ? $"本地场景 {me.Scene}\nX {me.X:0.0}   Y {me.Y:0.0}   Z {me.Z:0.0}" : "暂无本地坐标";
-        score.Text = state == null ? "队伍集合" :
+        score.Text = state?.Party!=null ? "地图探索" : state == null ? "队伍集合" :
             $"集合得分   {state.Score}     ·     " + (state.HostReady && state.HostState=="field_bound" ? "世界已加载" : state.HostState switch
             {
                 "off" => "仅大厅，无世界",
@@ -552,11 +572,11 @@ internal sealed partial class MainWindow : Form
                 "exited" => "世界已关闭",
                 _ => "世界状态未确认"
             });
-        objective.Text = Map.Objective(state, me);
+        objective.Text = state?.Party!=null ? "多人探索 · 任务触发受限" : Map.Objective(state, me);
         if (mini.Visible) mini.UpdateMap(state, me);
         else if (Visible)
         {
-            radar.UpdateMap(state, me);
+            if(surface==null) radar.UpdateMap(state, me);
             roster.UpdateList(state, me,bridge.HostPing);
         }
         foreach (var line in state?.Lines ?? [])

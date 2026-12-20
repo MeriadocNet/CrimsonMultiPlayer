@@ -1,4 +1,5 @@
 """Temporary game and MOD profiles. Window, process and wait APIs are all simulated."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -99,10 +100,21 @@ class SwapTests(unittest.TestCase):
         self.recovered()
         self.assertTrue(guard.active and guard.restored)
         self.assertEqual(tree(self.run / "ProfileOriginal"), previous)
+        self.assertEqual(json.loads((self.run / "exit-save.json").read_text()),
+                         {"changed_since_login": ["slot1", "slot8"]})
         self.assertEqual((self.player / "slot1/save.save").read_bytes(), b"changed")
         self.assertEqual((self.player / "slot8/save.save").stat().st_mtime_ns, 1_700_000_000_123_456_700)
         self.assertEqual((self.run / "Slots/New/slot1/save.save").read_bytes(), b"changed")
         self.assertTrue(player_files.pack(self.profile))
+
+    def test_exit_receipt_ignores_timestamp_only(self):
+        pair(self.player / "slot1", b"download")
+        with self.guard():
+            self.ready.rename(self.active)
+            os.utime(self.account / "slot1/save.save", None)
+        self.recovered()
+        self.assertEqual(json.loads((self.run / "exit-save.json").read_text()),
+                         {"changed_since_login": []})
 
     def test_blank_first_game_and_eof_still_wait_and_preserve_progress(self):
         with self.assertRaises(EOFError):

@@ -275,6 +275,9 @@ class Remote:
         self.mesh = None
         self.full = False
         self.request_starter = False
+        self.password = None
+        self.ticket = None
+        self.registered = None
         self.starter = None
 
     def exchange(self, op, expected=None, data=b""):
@@ -298,8 +301,20 @@ class Remote:
         # Old servers reject unknown JSON fields, including a zero flag.
         starter_request = op == "pull" and self.request_starter is True
         wire.send(PROOF,PublicKey=b64(self.player.public),Signature=b64(signature),Operation=op,
-                  Expected=expected,Digest=tag,Size=len(data),**({"Starter":1} if starter_request else {}))
+                  Expected=expected,Digest=tag,Size=len(data),**({"Password":self.password} if self.password else {}),**({"Starter":1} if starter_request else {}))
         result = wire.read(STATUS)
+        if self.password is not None:
+            if result.get("Result") not in ("registered", "authenticated"):
+                code = result.get("Result")
+                raise Refused(code if code in ("auth","banned","password","busy","full") else "version")
+            if result["Result"] == "registered" and self.registered:
+                self.registered()
+            if op == "pull":
+                ticket = result.get("Ticket")
+                if not isinstance(ticket, str) or not HEX.fullmatch(ticket):
+                    raise Refused("auth")
+                self.ticket = ticket
+            result = wire.read(STATUS)
         if "Starter" in result and (not starter_request or result.get("Result") != "ok"):
             raise Refused("starter")
         if op == "push" and result["Result"] == "send":

@@ -1,14 +1,14 @@
 #requires -Version 7.3
 [CmdletBinding()]
-param([switch]$ClientOnly)
+param([switch]$ClientOnly,[switch]$LocalTest)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root '.work\coop-build'
-$dist = Join-Path $root 'dist\Coop'
+$dist = if ($LocalTest) { Join-Path $root '.work\party-build' } else { Join-Path $root 'dist\Coop' }
 $panel = Join-Path $dist 'Client'
-$service = Join-Path $root 'Client\Coop\Server'
+$service = if ($LocalTest) { Join-Path $dist 'Server' } else { Join-Path $root 'Client\Coop\Server' }
 $dotnet = Join-Path $HOME '.nuget\packages'
 if ($env:NUGET_PACKAGES) { $dotnet = $env:NUGET_PACKAGES }
 $loader = Join-Path $root 'ServerData\ModClient\bin64\winmm.dll'
@@ -40,6 +40,11 @@ try {
         "$dotnet\microsoft.windowsdesktop.app.runtime.win-x64\10.0.16\LICENSE",
         "$root\ServerData\ModClient\Ultimate-ASI-Loader-LICENSE.txt")
     $text = foreach ($file in $notices) { [IO.File]::ReadAllText($file) }
+    $cdse=Join-Path $root ".work/CDSE-source"
+    $text+="CDSE 1cdab71219ef4f41cba3f5887253f49f8054c925 https://github.com/geonuz/crimson-desert-save-editor - Copyright 2026 RicePaddySoftware"
+    foreach($item in @("LICENSE","LICENSES.md","CONTRIBUTING.md","licenses/Upstream-MPL-2.0.txt","licenses/K4os-LZ4-MIT.txt","licenses/LZ4-native-BSD-2-Clause.txt","src/CDSE.Core/Saves/SaveContainer.cs","src/CDSE.Core/Saves/ParcLayout.cs")){
+        $text+=[IO.File]::ReadAllText((Join-Path $cdse $item))
+    }
     Set-Content -LiteralPath "$panel\NOTICES.txt" -Value $text -Encoding utf8NoBOM
 
     $setup = [IO.File]::ReadAllText("$PSScriptRoot\Install-Mod.ps1")

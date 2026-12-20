@@ -325,6 +325,79 @@ internal sealed partial class MainWindow
         return view;
     }
 
+    private readonly ComboBox heroes=new(){ Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList };
+    private readonly ComboBox destination=new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};
+    private readonly ComboBox recipient=new(){ Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList };
+    private readonly Button inventory=Style.ActionButton("管理物品");
+    private readonly Button grantItem=Style.ActionButton("添加物品");
+    private readonly TextBox itemId=Style.Entry("物品 ID",9);
+    private readonly TextBox quantity=Style.Entry("数量",3);
+    private Control? inventoryPage;
+    private Guid lastReceipt;
+    private sealed record Target(int Id,string Name) { public override string ToString()=>Name; }
+    private void RenderParty(Snapshot? state)
+    {
+        if(inventoryPage==null) return;
+        var status=state?.Party;
+        inventory.Visible=status?.Admin==true;
+        heroes.Enabled=status!=null;
+        if(status?.Admin!=true) inventoryPage.Visible=false;
+        else if(inventoryPage.Visible && state!=null)
+        {
+            var targets=state.Members.Where(m=>m.Pilot.InWorld).Select(m=>new Target(m.Id,m.Name)).ToArray();
+            if(!recipient.Items.Cast<Target>().SequenceEqual(targets))
+            {
+                var selected=recipient.SelectedItem as Target;
+                recipient.Items.Clear();
+                recipient.Items.AddRange(targets);
+                if(selected!=null && targets.Contains(selected)) recipient.SelectedItem=selected;
+            }
+            grantItem.Enabled=status.InventoryAvailable && recipient.SelectedItem!=null;
+            grantItem.Text=status.InventoryAvailable?"添加物品":"原生物品接口未连接";
+        }
+        if(status==null || status.Request==Guid.Empty || status.Request==lastReceipt) return;
+        lastReceipt=status.Request;
+        Notice(status.Result switch {
+            "choice"=>"已同步选角偏好，游戏角色尚未切换。","switched"=>"角色已切换。",
+            "duplicate"=>"该请求已处理。","unconfirmed"=>"无法核对物品到账，请勿重复发放。",
+            "granted"=>"已确认物品发放。","busy"=>"操作过快。","unavailable"=>"原生物品接口未连接。",
+            _=>"操作未执行，请检查权限和目标。"
+        },status.Result is not ("switched" or "choice" or "granted"));
+    }
+
+    private Control PartyControls()
+    {
+        heroes.Items.AddRange(["角色偏好","克里夫","达米安","翁卡"]);
+        heroes.SelectedIndex=0;
+        heroes.SelectionChangeCommitted+=(_,_)=>{
+            if(heroes.SelectedIndex>0) bridge.Request(new(Guid.NewGuid(),Character:heroes.SelectedIndex));
+        };
+        inventory.Visible=false;
+        destination.Items.AddRange(["背包","个人仓库"]);
+        destination.SelectedIndex=0;
+        inventoryPage=Style.Rows((32,Style.TextLabel("管理员 · 发放物品",Style.Gold,11,true)),
+            (38,Style.Cols((0,recipient),(120,destination))),(44,Style.Cols((0,Style.Box(itemId)),(84,Style.Box(quantity)))),(44,grantItem));
+        inventoryPage.Visible=false;
+        grantItem.Enabled=false;
+        inventory.Click+=(_,_)=>{
+            inventoryPage.Visible=!inventoryPage.Visible;
+            inventory.Text=inventoryPage.Visible?"返回队伍":"管理物品";
+        };
+        grantItem.Click+=(_,_)=>{
+            if(recipient.SelectedItem is not Target who || !int.TryParse(itemId.Text,out int item) || item<=0 ||
+               !int.TryParse(quantity.Text,out int n) || n is <1 or >999)
+                { Notice("请选择玩家并输入物品 ID 和数量（1–999）。",true); return; }
+            if(!bridge.Request(new(Guid.NewGuid(),Target:who.Id,Item:item,Quantity:n,
+                Destination:destination.SelectedIndex==1 ? ItemDestination.PersonalStorage : ItemDestination.Backpack)))
+                Notice("请等待上一次操作完成。",true);
+        };
+        var body=new Panel{Dock=DockStyle.Fill};
+        body.Controls.Add(roster);
+        body.Controls.Add(inventoryPage);
+        inventoryPage.BringToFront();
+        return Style.Rows((38,Style.Cols((0,heroes),(110,inventory))),(0,body));
+    }
+
     private Control TeamSection()
     {
         chat.PlaceholderText = "输入队伍消息，按 Enter 发送";
@@ -335,7 +408,7 @@ internal sealed partial class MainWindow
         rally.Margin = new Padding(0, 7, 0, 7);
         var right = Style.Rows(
             (50, Style.Cols((142, team), (0, location))),
-            (surface==null?234:200, Style.Cols((surface==null?230:135, radar), (0, roster))),
+            (surface==null?234:200, surface==null ? Style.Cols((230, radar), (0, roster)) : PartyControls()),
             (69, mission),
             (34, Style.TextLabel("队伍消息", Style.Ink, 11, true)), (0, WithHint(lines, noMessages)),
             (42, Style.Cols((0, Style.Box(chat)), (84, send))));

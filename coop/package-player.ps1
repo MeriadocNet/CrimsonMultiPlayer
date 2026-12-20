@@ -63,7 +63,8 @@ $sources = [ordered]@{
                'WorldLink.cpp','WorldLink.h','Tests.cpp','WorldLinkTests.cpp',
                'TitleJoin.h','TitleJoin.cpp','TitleJoinTests.cpp','SteamBoot.inl')
     Panel = @('CoopPanel.csproj','Bridge.cs','Favorites.cs','GameSurface.cs','Layout.cs','Program.cs','Radar.cs',
-              'ModRuntime.cs','SteamModeForm.cs','SteamBoot.cs')
+              'ModRuntime.cs','SteamModeForm.cs','SteamBoot.cs','StoryMigration.cs')
+    Journal = @('Journal.csproj','MainJournal.cs')
     Common = @('CoopCommon.csproj','Protocol.cs','Session.cs','WorldSession.cs')
 }
 foreach ($folder in $sources.Keys) {
@@ -76,7 +77,7 @@ foreach ($item in 'Directory.Build.props','global.json') {
 }
 $files['Source/coop/HostKit/build.ps1'] = Get-PackagePath 'coop/HostKit/build.ps1'
 foreach ($item in 'prepare.py','combat.py','relay8.py','puppets.py','mesh.h','mesh_loop.inl',
-                   'host_world.inl','puppet_disconnect.inl','puppet_slots.inl','test_mesh.cpp',
+                   'exploration.h','party_model.inl','exploration.h','party_model.inl','exploration.h','party_model.inl','exploration.h','party_model.inl','host_world.inl','puppet_disconnect.inl','puppet_slots.inl','test_mesh.cpp',
                    'test_puppets.cpp','test_puppets.py','CMakeLists.txt') {
     $files["Source/coop/HostKit/multi/$item"] = Get-PackagePath "coop/HostKit/multi/$item"
 }
@@ -95,7 +96,7 @@ foreach ($item in $sources.Native) {
     }
 }
 & "$PSScriptRoot/Setup/build.ps1"
-$files['CrimsonCoop-4090-Setup.exe'] = Get-PackagePath 'dist/Coop/CrimsonCoop-4090-Setup.exe'
+$files['CrimsonMultiPlayer-4090-DMM-Setup.exe'] = Get-PackagePath 'dist/Coop/CrimsonMultiPlayer-4090-DMM-Setup.exe'
 foreach ($item in 'Setup.cs','Checks.cs','build.ps1') {
     $files["Source/Setup/$item"] = Get-PackagePath "coop/Setup/$item"
 }
@@ -157,11 +158,11 @@ $readme = @"
 运行环境
   Windows 10 / 11 x64，正版 Steam 游戏 1.0.0.4090，已登录的 Steam 桌面客户端。
   存档运行库和访客组件内置于 MOD，玩家无需安装 Python 或打开联机启动器。
-  退出游戏和联机面板。双击 CrimsonCoop-4090-Setup.exe，确认 Steam 游戏目录后点击「安装」。
+  退出游戏和联机面板。双击 CrimsonMultiPlayer-4090-DMM-Setup.exe，确认 Steam 游戏目录后点击「安装」。
   已装旧版时点「更新」。卸载时双击同一工具并选择「卸载」。无需安装 PowerShell 7。
   在 Steam 库启动游戏。单人游戏保留普通配置，60 秒无操作默认进入单人。
   多人联机先关闭本游戏的 Steam 云同步，填写服务器和昵称，勾选确认，再点击「多人联机」。
-  新版隐藏主机支持配置最多八个玩家席位。所有参与者都要更新 MOD。
+  新版隐藏主机支持配置最多十六个玩家席位。所有参与者都要更新 MOD。
   默认服务器 crimson.meriadoc.net:31337，TCP 与 UDP 同端口。同一电脑上请固定昵称。
   默认服务器为新角色提供初始存档。识别主菜单后自动连接大厅并请求「继续」。也可按 F8 点击「连接大厅」。
   MOD 会备份并临时切换个人槽位。正常退出后等待单人档恢复与联机进度回传，再次启动前不要开启云同步。

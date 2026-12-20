@@ -15,7 +15,7 @@ internal sealed class Bridge : IDisposable
     private Channel<(string? Message, bool Mark)>? queue;
     // Publish each pair of pipe reads as one sample. A late second read must
     // never combine a new local scene with the previous peer's confirmation.
-    internal sealed record GameSample(Pilot Local, LinkSample Link, long At, byte Entry = 0);
+    internal sealed record GameSample(Pilot Local, LinkSample Link, long At, byte Entry = 0,byte? HeroRecord=null,bool FocusActive=false,byte ActiveHero=0);
     internal sealed class ServerSample(Snapshot value, long at)
     {
         // Do not retain a hidden pilot even if a server sent one by mistake.
@@ -37,6 +37,8 @@ internal sealed class Bridge : IDisposable
     public string GameStatus => game;
     public string Status => status;
     public bool Connected => state != null;
+    private PartyAction? next;
+    public bool Request(PartyAction action)=>Connected && Interlocked.CompareExchange(ref next,action,null)==null;
     public bool Busy => busy;
     private static bool Fresh(long at,int lifetime) => (ulong)(Environment.TickCount64-at) < (ulong)lifetime;
     public Snapshot? State => state is {} s && Fresh(s.At,ServerLifetime) ? s.Value : null;
@@ -188,10 +190,11 @@ internal sealed class Bridge : IDisposable
             try
             {
                 var route=await RouteAsync(endpoint,cts.Token,pairPath);
+                Interlocked.Exchange(ref next,null);
                 await Session.Run(route.Endpoint, name, route.Access, () => {
                     pending.Reader.TryRead(out var item);
                     var live=sample is {} value && Fresh(value.At,LinkLifetime) ? value : null;
-                    return new Update(live?.Local ?? Pilot.Idle, item.Message, item.Mark,live?.Link.Epoch);
+                    return new Update(live?.Local ?? Pilot.Idle, item.Message, item.Mark,live?.Link.Epoch,Interlocked.Exchange(ref next,null),live?.HeroRecord,live?.FocusActive==true && Fresh(live.At,500),live?.ActiveHero??0);
                 }, s => {
                     if (cts.IsCancellationRequested) return;
                     state = new(s,Environment.TickCount64);
@@ -224,7 +227,7 @@ internal sealed class Bridge : IDisposable
 
     internal static Pilot Decode(byte[] input)
     {
-        if (input.Length != 36 || input[0] is not (2 or 3 or 4) || input[1] > 1 || input[2] > 15 || input[3] != 0)
+        if (input.Length != 36 || input[0] is not (2 or 3 or 4 or 5 or 6) || input[1] > 1 || input[2] > 15 || input[3] != 0)
             throw new InvalidDataException();
         int f = input[2];
         float F(int i) => BitConverter.ToSingle(input, i);
@@ -294,7 +297,7 @@ internal sealed class Bridge : IDisposable
 
     // Protocol 3 is local to the game's named pipe. The additional roster is
     // independent of the projected figures: include the local player and non-positioned peers.
-    internal static byte[] OverlayFrame(Snapshot? snapshot, Pilot me, LinkSample link)
+    internal static byte[] OverlayFrame(Snapshot? snapshot, Pilot me, LinkSample link,bool allowSlow=false)
     {
         if (snapshot==null) return [3,0,0,0,0,255,0,0];
         if (snapshot.Members.Length is 0 or > Wire.MaxMembers ||
@@ -313,7 +316,7 @@ internal sealed class Bridge : IDisposable
         writer.Write((byte)rows.Length);
         writer.Write((byte)0);
         writer.Write(sync);
-        writer.Write((byte)1);
+        writer.Write((byte)(allowSlow && sync==6 && snapshot.Party?.TimeScale==.5f ? 3 : 1));
         foreach(var row in rows)
         {
             var p=row.Pilot;
@@ -350,24 +353,25 @@ internal sealed class Bridge : IDisposable
                 {
                     await pipe.ReadExactlyAsync(peer,timeout.Token);
                     int ping=BitConverter.ToInt32(peer,32);
-                    if (data[32]>3 || data[33]>7 || data[34]>8 || data[35]!=0 ||
+                    // v6 bits 2..3 report the observed hero, separate from entry and hotkeys.
+                    if ((data[0]==6 ? (data[32]>>2) is not (1 or 2) : data[32]>3) || data[33]>7 || data[34]>8 || (data[0]>=5 ? (data[35]&~64) is 0 or >32 || !local.InWorld || data[33]!=6 : data[35]!=0) ||
                         peer[0]!=3 || peer[1]!=1 || ping is < -1 or >= LinkLifetime)
                         throw new InvalidDataException();
                     // Pipe v4 appends the local WorldLink session epoch. A
                     // reconnect must wait for acknowledgement of this epoch.
-                    if (data[0]==4) await pipe.ReadExactlyAsync(epoch,timeout.Token);
-                    link=new(data[33],ping,Decode(peer),data[0]==4 ? BitConverter.ToUInt64(epoch) : null);
+                    if (data[0]>=4) await pipe.ReadExactlyAsync(epoch,timeout.Token);
+                    link=new(data[33],ping,Decode(peer),data[0]>=4 ? BitConverter.ToUInt64(epoch) : null);
                 }
                 else link=new(0,-1,Pilot.Idle);
                 byte entry=data[0]>=3 ? data[34] : (byte)0;
-                sample = new(local,link,Environment.TickCount64,entry);
+                sample = new(local,link,Environment.TickCount64,entry,data[0]>=5 ? (byte)((data[35]&~64)-1) : null,(data[35]&64)!=0,(byte)(data[32]>>2));
                 attached = true;
                 game = data[1] == 0 ? "游戏版本不支持 · 仅聊天" : !local.InWorld ? "等待角色入场" :
                     !local.HasPosition ? "已入场 · 定位中" : local.Paused ? "游戏已暂停" : "已进入场景";
                 if ((data[32]&1)!=0) Toggle?.Invoke();
                 if ((data[32]&2)!=0) Rally();
                 var current=State;
-                var response=data[0]>=3 ? OverlayFrame(current,local,link) : Encode(current);
+                var response=data[0]>=3 ? OverlayFrame(current,local,link,data[0]>=5 && state is {} fresh && ReferenceEquals(fresh.Value,current) && Fresh(fresh.At,500)) : Encode(current);
                 if (data[1]==1 && TakeEntry(current,local,entry)) response[3]=1;
                 await pipe.WriteAsync(response,timeout.Token);
             }

@@ -18,12 +18,12 @@ import steam_slots
 from player_sync import Player, Refused, Remote, resolve_server
 
 
-GUEST = "FE2311D9770875C6415158F415AE487CA246170E8AFD1B1E64DA279424EAFC03"
+GUEST = "357D3A25C8E68483C52DF67AA42CF98FBAF8D9E6A8AE958A51CB45C9872DB1F2"
 HERE = Path(__file__).resolve().parent
 # Public certificate fingerprint of the 4090 room. The hostname and direct
 # IPv4 address negotiate the same feature. Other CD/2 listeners stay compatible.
 STARTER_SERVER = "B5C8F21C01A6475A8B308CA3B97205CCA2EFB952E7F6B6FF9A8116841FACE799"
-STARTER_DIGEST = "E21E6EE3A6D99F937EC6AD52DD46D3AC0470FB382938A424A6D47B0F873CA3D4"
+STARTER_DIGEST = "B73F1D0AAEB42DF738A0DE1F69B6AD27D13C1F21E1A76C082DEF4057DDE5AD17"
 
 
 def bind_root():
@@ -96,6 +96,12 @@ def session(request, receive):
         except OSError:
             raise Refused("busy") from None
         client = Remote(endpoint,name,(pin,None),Player(directory,pin))
+        if "password" in request:
+            password = request["password"]
+            if type(password) is not str or not 8 <= len(password) <= 64:
+                raise Refused("password")
+            client.password = password
+            client.registered = lambda: send(status="registered")
         progress = player.Progress(directory,client)
         if request["op"]=="retry":
             profile, _, _ = progress._receipt(progress.pending)
@@ -148,6 +154,15 @@ def session(request, receive):
         else:
             env,room,resume = progress.begin()
         profile = player_files.validate_profile(Path(env["USERPROFILE"]))
+        # Only the authenticated pull's new isolated working copy. Never run
+        # on the desktop save, retry outbox, or a different server.
+        if (switch and resume and pin == STARTER_SERVER and request.get("story40") is True
+                and getattr(client,"starter",None) is None):
+            send(status="story40",run=profile.parent.name)
+            if receive()!="verified":
+                progress._remember_profile()
+                raise Refused("story40")
+            player_files.validate_profile(profile)
         with room_files(endpoint,room,name) as directory_id:
             if switch and not window_open():
                 progress._remember_profile()
@@ -159,7 +174,7 @@ def session(request, receive):
                 with handoff as guard:
                     announced=True
                     send(status="ready", endpoint=endpoint, pin=pin, run=profile.parent.name, room=directory_id,
-                         mode="continue" if resume else "new", mesh=client.mesh==3,steamSlots=switch)
+                         mode="continue" if resume else "new", mesh=client.mesh==3,steamSlots=switch,ticket=getattr(client,"ticket",None))
                     result = receive()
             except Exception:
                 if switch and not announced and not os.path.lexists(isolation.ROOT.parent/"steam-slots.pending.json"):

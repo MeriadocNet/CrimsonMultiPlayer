@@ -17,6 +17,7 @@ internal sealed class GameSurface(nint owner, uint process, bool quiet)
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll",EntryPoint="SetWindowLongPtrW")] private static extern nint SetOwner(nint hwnd,int index,nint target);
     public bool Quiet {get;} = quiet;
+    public uint GamePid => process;
     public bool Alive => GetWindowThreadProcessId(owner,out var current)!=0 && current==process;
     public bool InFront(Form menu)
     {

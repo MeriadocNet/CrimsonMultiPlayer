@@ -7,6 +7,8 @@ internal sealed class SteamModeForm : Form
     private readonly Func<string, string, bool, Task<string?>> prepare;
     private readonly TextBox address = Style.Entry("服务器域名或 IP 和端口", 259);
     private readonly TextBox nickname = Style.Entry("昵称", 20);
+    private readonly TextBox password = Style.Entry("8–64 位联机专用密码，勿使用 Steam 密码",64);
+    internal string Password => password.Text;
     private readonly ComboBox saved = new()
     {
         AccessibleName = "已保存的服务器", DropDownStyle = ComboBoxStyle.DropDownList,
@@ -36,7 +38,7 @@ internal sealed class SteamModeForm : Form
     {
         this.prepare = prepare;
         SuspendLayout();
-        Style.Theme(this, "红色沙漠  ·  选择游戏模式", new Size(600, 460));
+        Style.Theme(this, "红色沙漠  ·  选择游戏模式", new Size(630, 530));
         MaximizeBox = MinimizeBox = false;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         AutoScroll = true;
@@ -78,6 +80,10 @@ internal sealed class SteamModeForm : Form
             }
             ResetIdle();
         };
+        password.UseSystemPasswordChar=true;
+        password.TextChanged+=(_,_)=>ResetIdle();
+        address.TextChanged += (_,_)=>password.Clear();
+        nickname.TextChanged += (_,_)=>password.Clear();
         address.TextChanged += Edited;
         nickname.TextChanged += Edited;
         cloud.CheckedChanged += (_, _) => { join.Enabled = cloud.Checked && !busy; ResetIdle(); };
@@ -90,8 +96,9 @@ internal sealed class SteamModeForm : Form
         static Control Row(string title, Control field) =>
             Style.Cols((78, Style.TextLabel(title, Style.Subtle)), (0, field));
         var fields = Style.Rows((42, Row("收藏", saved)), (42, Row("服务器", Style.Box(address))),
-            (42, Row("昵称", Style.Box(nickname))),
-            (0, Style.TextLabel("同一电脑上请固定昵称，换昵称会创建新的角色档。", Style.Jade, 9.5f)));
+            (42, Row("用户名", Style.Box(nickname))),
+            (42, Row("密码", Style.Box(password))),
+            (0, Style.TextLabel("首次登录自动注册并复制账号密码到剪贴板。旧角色请用原电脑和原用户名。", Style.Jade, 9.5f)));
         fields.Padding = new Padding(16, 8, 16, 6);
         fields.BackColor = Style.Surface;
         var heading = Style.Cols((0, Style.TextLabel("选择游戏模式", Style.Ink, 16, true)), (220, countdown));
@@ -104,12 +111,13 @@ internal sealed class SteamModeForm : Form
         joinFrame.Margin = new Padding(6, 3, 0, 3);
         Controls.Add(Style.Rows((44, heading),
             (40, Style.TextLabel("默认服务器为新角色提供初始存档。单人档自动备份，联机进度在退出后回传。", Style.Subtle,9.5f)),
-            (178, fields), (42, cloud), (0, Style.Cols((0, message), (94, retry))),
+            (226, fields), (42, cloud), (0, Style.Cols((0, message), (94, retry))),
             (54, Style.Cols((0, solo), (0, joinFrame)))));
         timer.Tick += (_, _) => TickIdle();
         ResumeLayout(true);
     }
 
+    internal void Notice(string text) { message.Text=text; message.Refresh(); }
     private void Edited(object? sender, EventArgs e)
     {
         if (!selecting && saved.SelectedIndex != 0) saved.SelectedIndex = 0;
@@ -120,7 +128,7 @@ internal sealed class SteamModeForm : Form
     {
         base.OnShown(e);
         saved.ItemHeight = LogicalToDeviceUnits(29);
-        AutoScrollMinSize = LogicalToDeviceUnits(new Size(532, 420));
+        AutoScrollMinSize = LogicalToDeviceUnits(new Size(562, 490));
         var area = Screen.FromControl(this).WorkingArea;
         if (Width > area.Width || Height > area.Height)
         {
@@ -180,7 +188,14 @@ internal sealed class SteamModeForm : Form
             nickname.Focus();
             return;
         }
+        if (password.Text.Length<8 || password.Text.Any(char.IsControl))
+        {
+            message.Text="请填写 8–64 位联机专用密码。";
+            password.Focus();
+            return;
+        }
         timer.Stop();
+        password.Enabled=false;
         busy = true;
         address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = join.Enabled = retry.Enabled = false;
         countdown.Text = "请稍候";
@@ -190,6 +205,7 @@ internal sealed class SteamModeForm : Form
         try { error = await prepare(server, name, uploadOnly); }
         catch (Exception) { error = "准备失败，请检查连接后重试。"; }
         busy = false;
+        password.Enabled=true;
         if (error == null && !uploadOnly) { Finish(DialogResult.OK); return; }
         address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = retry.Enabled = true;
         join.Enabled = cloud.Checked;

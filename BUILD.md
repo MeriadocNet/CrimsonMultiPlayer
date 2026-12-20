@@ -11,16 +11,22 @@ Build the core targets in README first. The release pipeline additionally needs 
 
 ### 客户端 / Player
 
+请将 DMM 5.6.5 和 CCE Barber 9.1.51 的原始发行 ZIP 分别放入 vendor/DMM.zip 和 vendor/CCE.zip。构建时校验哈希。
+
+Supply the original DMM 5.6.5 and CCE Barber 9.1.51 archives as vendor/DMM.zip and vendor/CCE.zip. The setup builder verifies their hashes.
+
 完整安装包依赖固定版本的 Python 嵌入式运行时和 Conda 库。常规 pip 安装的文件可能无法通过校验。原生插件可按 README 独立编译。
 
 Place python-3.14.11-embed-amd64.zip under .work/host-deploy-runtime. Use a Windows Conda Python prefix with cryptography 50.0.0, cffi 2.1.1, pycparser 3.0 and OpenSSL 3.5.7. tools/package_mod_runtime.py checks the precise RECORD, library and license digests. Generic pip wheels may differ. The installer uses the Windows .NET Framework 4.x compiler. Build native code separately per README if only the plugin is needed.
 
 ~~~powershell
+git clone https://github.com/geonuz/crimson-desert-save-editor .work/CDSE-source
+git -C .work/CDSE-source checkout 1cdab71219ef4f41cba3f5887253f49f8054c925
 pwsh -File coop/HostKit/build.ps1 -Target Guest
 pwsh -File coop/publish.ps1 -ClientOnly
 $env:COOP_SETUP_TEST='1'
-pwsh -File coop/package-player.ps1
+pwsh -File coop/Setup/build.ps1
 python -B -m unittest discover -s tests
 ~~~
 
-Outputs under dist/Coop are Client/CrimsonCoop.asi and CrimsonCoop-4090-Setup.exe.
+Outputs under dist/Coop are Client/CrimsonCoop.asi and CrimsonMultiPlayer-4090-DMM-Setup.exe.

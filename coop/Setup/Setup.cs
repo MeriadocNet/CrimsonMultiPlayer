@@ -71,6 +71,98 @@ static class Setup {
     using(var sha=SHA256.Create())using(var input=File.OpenRead(path))
        return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","");
  }
+ public static string ManagerFor(string game){
+    if(!String.IsNullOrEmpty(game)){
+      var manifest=Path.Combine(Bin(game),"dmm","manifest.tsv");
+      if(File.Exists(manifest)&&new FileInfo(manifest).Length<4000000){
+        foreach(var line in File.ReadLines(manifest)){
+          var fields=line.Split('\t');
+          if(fields.Length!=3||fields[0]!="file")continue;
+          var path=fields[2].Replace('/','\\');
+          var i=path.IndexOf(@"\mods\Character Creator Enhanced - Barber\",StringComparison.OrdinalIgnoreCase);
+          if(i<2)continue;
+          var root=Path.GetFullPath(path.Substring(0,i)+"\\");
+          Safe(root);
+          var exe=Path.Combine(root,"DMM.exe");
+          if(File.Exists(exe)&&Hash(exe)=="1E22366D945311F206CB3F281851F315C0FE6B522F49134DF2B8066F8DEEA807")
+             return root;
+          break;
+        }
+      }
+    }
+    return ManagerHome;
+ }
+ public static void SyncPlugin(string root,bool remove){
+    var mods=Path.Combine(root,"mods");
+    var folder=Path.Combine(mods,"CrimsonMultiPlayer");
+    if(remove&&!Directory.Exists(folder))return;
+    Safe(root);Directory.CreateDirectory(mods);Safe(mods);
+    var plugin=Path.Combine(folder,"CrimsonCoop.asi");
+    var record=Path.Combine(folder,"installed.sha256");
+    var meta=Path.Combine(folder,"mod.json");
+    var title="{\"modinfo\":{\"title\":\"CrimsonMultiPlayer\",\"author\":\"MeriadocNet\",\"version\":\"1.0.1.4090\",\"description\":\"Multiplayer for 4090. Requires the matching CoopPanel installation.\"}}";
+    bool present=Directory.Exists(folder);
+    if(present){
+       Safe(folder);
+       Require(File.Exists(record)&&new FileInfo(record).Length<=128&&Hash(plugin)==File.ReadAllText(record).Trim()
+          &&File.ReadAllText(meta)==title&&Directory.GetFileSystemEntries(folder).Length==3,"DMM 联机目录已变更，保留原文件。");
+       if(!remove&&Hash(plugin)==Release.Files["CrimsonCoop.asi"])return;
+    }
+    var work=Path.Combine(root,".coop-"+Guid.NewGuid().ToString("N"));
+    var prior=work+"-previous";
+    if(!remove){
+       Directory.CreateDirectory(work);
+       using(var source=Payload("CrimsonCoop.asi"))using(var writer=File.Create(Path.Combine(work,"CrimsonCoop.asi")))source.CopyTo(writer);
+       Require(Hash(Path.Combine(work,"CrimsonCoop.asi"))==Release.Files["CrimsonCoop.asi"],"DMM 插件校验失败");
+       File.WriteAllText(Path.Combine(work,"installed.sha256"),Release.Files["CrimsonCoop.asi"]);
+       File.WriteAllText(Path.Combine(work,"mod.json"),title);
+    }
+    if(present)Directory.Move(folder,prior);
+    try{if(!remove)Directory.Move(work,folder);}
+    catch{if(present)Directory.Move(prior,folder);throw;}
+    if(present){
+       foreach(var name in new[]{"mod.json","installed.sha256","CrimsonCoop.asi"})File.Delete(Path.Combine(prior,name));
+       Directory.Delete(prior);
+    }
+ }
+ public static string CceArchive(string exe){
+    return Path.Combine(Path.GetDirectoryName(exe),"Import","CCE-Barber-9.1.51.zip");
+ }
+ public static string ManagerNotice(string exe){
+    return "DMM 管理器位置\r\n"+exe+"\r\n\r\nCCE 导入包位置\r\n"+CceArchive(exe)+
+      "\r\n\r\n首次使用请将 ZIP 拖入 DMM，启用 Character Creator Enhanced、CharacterCreator.asi 和 CrimsonCoop.asi 后应用。已导入的玩家无需重复导入。";
+ }
+ public static string PrepareManager(string root){
+    // DMM is portable. Give it a separate import folder, outside Steam and existing DMM installations.
+    Directory.CreateDirectory(root); Safe(root);
+    var inbox=Path.Combine(root,"Import");
+    Directory.CreateDirectory(inbox); Safe(inbox);
+    var exe=Path.Combine(root,"DMM.exe");
+    var zip=CceArchive(exe);
+    var files=new[]{
+      new[]{exe,"DMM.exe","1E22366D945311F206CB3F281851F315C0FE6B522F49134DF2B8066F8DEEA807"},
+      new[]{zip,"CCE.zip","A52F546FAFA0E7812B4E8635DF91EEFA2F5AE32F996CA7CF74CE4A12B3F61481"}};
+    var added=new Stack<string[]>();
+    try{
+      foreach(var spec in files){
+        var dest=spec[0];
+        if(!File.Exists(dest)){
+          var temp=dest+"."+Guid.NewGuid().ToString("N")+".tmp";
+          try{
+            using(var source=Payload(spec[1]))using(var writer=new FileStream(temp,FileMode.CreateNew))source.CopyTo(writer);
+            Require(Hash(temp)==spec[2],"内置组件校验失败 "+spec[1]);
+            File.Move(temp,dest);added.Push(spec);
+          }finally{if(File.Exists(temp))File.Delete(temp);}
+        }
+        Require(Hash(dest)==spec[2],"已存在不同版本，请先核对 "+dest);
+      }
+    }catch{
+      foreach(var spec in added)if(File.Exists(spec[0])&&Hash(spec[0])==spec[2])File.Delete(spec[0]);
+      throw;
+    }
+    return exe;
+ }
+ public static string ManagerHome {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CrimsonMultiPlayer","DMM-5.6.5");}}
  static Stream Payload(string name){return typeof(Setup).Assembly.GetManifestResourceStream(name);}
  public static string Apply(string path,int op,Func<string,string,bool> share=null){
     var bin=Bin(path);
@@ -203,7 +295,7 @@ class Manager:Form {
  public Manager(){
     Text="CrimsonCoop  ·  联机 MOD 管理器";
     Font=new Font("Microsoft YaHei UI",10);AutoScaleMode=AutoScaleMode.Dpi;
-    ClientSize=new Size(640,384);BackColor=Color.FromArgb(25,30,37);
+    ClientSize=new Size(640,462);BackColor=Color.FromArgb(25,30,37);
     StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
     var gold=Color.FromArgb(235,197,129);var slate=Color.FromArgb(61,73,88);
     Caption("CRIMSON COOP     /     STEAM   4090",24,10,gold);
@@ -223,7 +315,11 @@ class Manager:Form {
     install=Btn("安装",32,272,179,Color.FromArgb(153,61,49),delegate{Run(0);});
     update=Btn("更新",229,272,179,Color.FromArgb(34,113,105),delegate{Run(1);});
     remove=Btn("卸载",426,272,182,slate,delegate{Run(2);});
-    Caption("更新使用本工具内置版本。卸载保留个人存档和联机进度。",336,9,Color.LightGray);
+    Btn("打开 DMM 5.6.5    ·    CCE Barber 9.1.51",32,333,576,slate,delegate{
+      if(busy)return;
+      try{OpenManager(Setup.PrepareManager(Setup.ManagerFor(paths.Text)));}catch(Exception ex){MessageBox.Show(this,ex.Message);}
+    });
+    Caption("首次请把打开文件夹中选中的 ZIP 拖到 DMM 导入，再应用模组。",393,9,Color.LightGray);
     FormClosing+=delegate(object o,FormClosingEventArgs e){if(busy)e.Cancel=true;};
     RefreshState();
     Shown+=async delegate{
@@ -249,6 +345,13 @@ class Manager:Form {
       "\nSHA-256  "+hash+"\n\n仅在你信任该文件且确认它能加载 bin64 下的 x64 ASI 插件时选择「是」。否则请选择「否」并向原 MOD 作者确认。\n\n是否保留现有加载器，仅安装联机组件？";
     return (bool)Invoke(new Func<bool>(()=>MessageBox.Show(this,prompt,"共用现有 ASI 加载器",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes));
  }
+ void OpenManager(string exe){
+    var root=Path.GetDirectoryName(exe);
+    var zip=Setup.CceArchive(exe);
+    if(!Process.GetProcessesByName("DMM").Any())
+        Process.Start(new ProcessStartInfo(exe){WorkingDirectory=root,UseShellExecute=false});
+    Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"/select,\""+zip+"\""){UseShellExecute=false});
+ }
  async void Run(int op){
     if(busy)return;
     if(op==2&&MessageBox.Show(this,"卸载选定目录中的联机 MOD？存档和个人设置将保留。",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
@@ -256,7 +359,22 @@ class Manager:Form {
     busy=true;paths.Enabled=browse.Enabled=install.Enabled=update.Enabled=remove.Enabled=false;
     state.Text="正在核对文件并处理，请稍候…";
     string message;
-    try{message=await Task.Run(()=>Setup.Apply(path,op,ConfirmLoader));}
+    try{
+      var home=Setup.ManagerFor(path);
+      var manager=op==2?null:await Task.Run(()=>Setup.PrepareManager(home));
+      message=await Task.Run(()=>Setup.Apply(path,op,ConfirmLoader));
+      await Task.Run(()=>Setup.SyncPlugin(home,op==2));
+      if(manager!=null){
+        string done=op==0?"联机 MOD 安装完成":"联机 MOD 更新完成";
+        string notice=Setup.ManagerNotice(manager);
+        try{OpenManager(manager);}
+        catch(Exception ex){
+          notice+="\r\n\r\n自动打开 DMM 或导入目录失败，请按上面的路径手动打开。\r\n"+ex.Message;
+        }
+        message="DMM 管理器位置  "+manager;
+        MessageBox.Show(this,notice,done,MessageBoxButtons.OK,MessageBoxIcon.Information);
+      }
+    }
     catch(Exception e){message=e.Message;MessageBox.Show(this,message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     busy=false;paths.Enabled=browse.Enabled=true;RefreshState();state.Text=message;
  }

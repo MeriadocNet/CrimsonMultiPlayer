@@ -129,6 +129,7 @@ internal sealed class Roster : ScrollableControl
     private Pilot? me;
     private int LineHeight => LogicalToDeviceUnits(54);
 
+    private BossView? Fight => me is {InWorld:true} && state?.Party?.Boss is {} b && b.Scene==me.Scene ? b : null;
     internal Roster()
     {
         AccessibleName = "在线玩家及距离";
@@ -145,7 +146,7 @@ internal sealed class Roster : ScrollableControl
         hostPing=hostMs;
         me = local;
         state = next;
-        AutoScrollMinSize = new Size(0, (state?.VisibleMembers.Length ?? 0) * LineHeight);
+        AutoScrollMinSize = new Size(0, ((state?.VisibleMembers.Length ?? 0)+(Fight==null ? 0 : 1)) * LineHeight);
         Invalidate();
     }
 
@@ -164,13 +165,23 @@ internal sealed class Roster : ScrollableControl
             Print("连接后显示距离与角色状态", 1, Style.Subtle);
             return;
         }
+        if(Fight is {} boss)
+        {
+            static string TimeLabel(long? left,long spent) => left.HasValue ? $"剩 {(left.Value+999)/1000}s" : $"已过 {spent/1000}s";
+            Print($"Boss  {boss.Hp}/{boss.MaxHp}  阶段 {boss.Phase}",0,Style.Gold);
+            Print($"挑战{TimeLabel(boss.RemainingMs,boss.ElapsedMs)}  阶段{TimeLabel(boss.PhaseRemainingMs,boss.PhaseElapsedMs)}",1,Style.Subtle);
+            y+=LineHeight;
+        }
         foreach (var member in state.VisibleMembers.OrderByDescending(m => m.Id == state.Self))
         {
             var pilot = member.Pilot;
             bool self = member.Id == state.Self;
             int ms=member.Id==0 ? hostPing : member.PingMs ?? -1;
             int right=LogicalToDeviceUnits(68);
-            Print($"{member.Name}{(self ? "  (我)" : "")}",0,Map.ColorFor(member.Id,state.Self),right);
+            var hero=member.ActiveHero==1 ? " · 克里夫" : member.ActiveHero==2 ? " · 德米安" :
+                member.HeroRecord.HasValue ? " · 角色待确认" :
+                member.CharacterChoice switch {1=>" · 偏好克里夫",2=>" · 偏好达米安",3=>" · 偏好翁卡",_=>""};
+            Print($"{member.Name}{(self ? "  (我)" : "")}{hero}",0,Map.ColorFor(member.Id,state.Self),right);
             TextRenderer.DrawText(e.Graphics, ms<0 ? "—" : $"{ms} ms",Font,
                 new Rectangle(ClientSize.Width-right,y,right,LineHeight/2),
                 ms<0 ? Style.Subtle : ms<100 ? Style.Jade : ms<200 ? Style.Gold : Style.Coral,
