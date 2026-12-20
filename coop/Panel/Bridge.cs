@@ -19,7 +19,10 @@ internal sealed class Bridge : IDisposable
     internal sealed class ServerSample(Snapshot value, long at)
     {
         // Do not retain a hidden pilot even if a server sent one by mistake.
-        public Snapshot Value { get; } = value is { HideHost:true, Host:not null } ? value with { Host=null } : value;
+        // Camp stock belongs to the native game resource list only. The
+        // separate CampReplica consumes it before publishing UI state.
+        public Snapshot Value { get; } = value.Camp!=null || value is { HideHost:true, Host:not null }
+            ? value with { Host=value.HideHost ? null : value.Host, Camp=null } : value;
         public long At { get; } = at;
     }
     private volatile ServerSample? state;
@@ -37,6 +40,7 @@ internal sealed class Bridge : IDisposable
     public string GameStatus => game;
     public string Status => status;
     public bool Connected => state != null;
+    internal CampReplica Camp { get; } = new();
     private PartyAction? next;
     public bool Request(PartyAction action)=>Connected && Interlocked.CompareExchange(ref next,action,null)==null;
     public bool Busy => busy;
@@ -191,12 +195,16 @@ internal sealed class Bridge : IDisposable
             {
                 var route=await RouteAsync(endpoint,cts.Token,pairPath);
                 Interlocked.Exchange(ref next,null);
+                Camp.Reset();
                 await Session.Run(route.Endpoint, name, route.Access, () => {
                     pending.Reader.TryRead(out var item);
                     var live=sample is {} value && Fresh(value.At,LinkLifetime) ? value : null;
-                    return new Update(live?.Local ?? Pilot.Idle, item.Message, item.Mark,live?.Link.Epoch,Interlocked.Exchange(ref next,null),live?.HeroRecord,live?.FocusActive==true && Fresh(live.At,500),live?.ActiveHero??0);
+                    return new Update(live?.Local ?? Pilot.Idle, item.Message, item.Mark,live?.Link.Epoch,Interlocked.Exchange(ref next,null),live?.HeroRecord,live?.FocusActive==true && Fresh(live.At,500),live?.ActiveHero??0,live is {Local.InWorld:true,Local.Paused:false,Link.Status:6} ? Camp.Poll() : null);
                 }, s => {
                     if (cts.IsCancellationRequested) return;
+                    if(!s.HostReady || s.PlayerLink is not (3 or 6) || s.LinkEpoch!=sample?.Link.Epoch ||
+                       (State?.LinkEpoch is {} previous && previous!=s.LinkEpoch)) Camp.Reset();
+                    else if(s.Camp is {} campReply) Camp.Receive(campReply);
                     state = new(s,Environment.TickCount64);
                     status = "已连接"; busy = false;
                 }, cts.Token);
@@ -208,7 +216,7 @@ internal sealed class Bridge : IDisposable
             catch (SocketException) { reason = "无法连接，请检查地址和端口"; }
             catch (Exception e) when (e is InvalidDataException or JsonException) { reason = "协议数据无效"; }
             catch (Exception) { reason = "连接已中断"; }
-            finally { pending.Writer.TryComplete(); }
+            finally { Camp.Reset(); pending.Writer.TryComplete(); }
             Interlocked.CompareExchange(ref entryCommand,Cancelled,Pending);
             status = cts.IsCancellationRequested ? "已断开" : reason;
             connection = null;
@@ -342,11 +350,18 @@ internal sealed class Bridge : IDisposable
             var data = new byte[36];
             var peer = new byte[36];
             var epoch = new byte[8];
+            var donation = new byte[8];
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             while (true)
             {
                 timeout.CancelAfter(5000);
                 await pipe.ReadExactlyAsync(data,timeout.Token);
+                bool campPipe=data[3] is 1 or 2 or 3 or 6 or 7 && data[0] is >=4 and <=6 &&
+                    (data[33]==6 || data[33]==3 && data[3]==1);
+                bool hasDonation=campPipe && (data[3]&1)!=0;
+                bool wantsStock=campPipe && (data[3]&2)!=0;
+                bool wantsTotals=campPipe && (data[3]&4)!=0;
+                if(campPipe)data[3]=0;
                 var local = Decode(data);
                 LinkSample link;
                 if(data[0]>=3)
@@ -363,6 +378,12 @@ internal sealed class Bridge : IDisposable
                     link=new(data[33],ping,Decode(peer),data[0]>=4 ? BitConverter.ToUInt64(epoch) : null);
                 }
                 else link=new(0,-1,Pilot.Idle);
+                if(hasDonation) {
+                    await pipe.ReadExactlyAsync(donation,timeout.Token);
+                    if(local.InWorld && link.Epoch is >0 && State is {HostReady:true,PlayerLink:3 or 6} synced &&
+                       synced.LinkEpoch==link.Epoch)
+                        Camp.ObserveDonation(BitConverter.ToUInt64(donation));
+                }
                 byte entry=data[0]>=3 ? data[34] : (byte)0;
                 sample = new(local,link,Environment.TickCount64,entry,data[0]>=5 ? (byte)((data[35]&~64)-1) : null,(data[35]&64)!=0,(byte)(data[32]>>2));
                 attached = true;
@@ -374,6 +395,10 @@ internal sealed class Bridge : IDisposable
                 var response=data[0]>=3 ? OverlayFrame(current,local,link,data[0]>=5 && state is {} fresh && ReferenceEquals(fresh.Value,current) && Fresh(fresh.At,500)) : Encode(current);
                 if (data[1]==1 && TakeEntry(current,local,entry)) response[3]=1;
                 await pipe.WriteAsync(response,timeout.Token);
+                if(wantsStock){
+                    ulong active=WorldStatus(current,local,link)==6 ? link.Epoch??0 : 0;
+                    await pipe.WriteAsync(Camp.NativeStock(active,wantsTotals),timeout.Token);
+                }
             }
         }
         catch (Exception) { game = "游戏连接已断开"; }

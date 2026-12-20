@@ -18,7 +18,7 @@ import steam_slots
 from player_sync import Player, Refused, Remote, resolve_server
 
 
-GUEST = "357D3A25C8E68483C52DF67AA42CF98FBAF8D9E6A8AE958A51CB45C9872DB1F2"
+GUEST = "8AC6FCF3D32D2C2DD531F37C22416AA70C105F44F462773806A8E840403654BC"
 HERE = Path(__file__).resolve().parent
 # Public certificate fingerprint of the 4090 room. The hostname and direct
 # IPv4 address negotiate the same feature. Other CD/2 listeners stay compatible.

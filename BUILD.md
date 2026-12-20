@@ -30,3 +30,7 @@ python -B -m unittest discover -s tests
 ~~~
 
 Outputs under dist/Coop are Client/CrimsonCoop.asi and CrimsonMultiPlayer-4090-DMM-Setup.exe.
+
+0.2.1 营地测试版编译时需添加 CMake 参数 `-DCOOP_CAMP_TRACE=ON`。
+
+For the 0.2.1 camp test build, configure CMake with `-DCOOP_CAMP_TRACE=ON`.
