@@ -34,3 +34,9 @@ Outputs under dist/Coop are Client/CrimsonCoop.asi and CrimsonMultiPlayer-4090-D
 0.2.2 营地测试版编译时需添加 CMake 参数 `-DCOOP_CAMP_TRACE=ON`。
 
 For the 0.2.2 camp test build, configure CMake with `-DCOOP_CAMP_TRACE=ON`.
+
+### v0.2.2-4090 · NewWorld
+
+当前分支编译出的安装器使用默认服新世界的模板摘要。原版 DMM 安装器源码保留在 `v0.2.2-4090` 标签。两者的区别是默认服初始存档的校验值，均不包含存档或 DLC。
+
+Build this branch for the NewWorld installer. Use tag `v0.2.2-4090` for the original DMM installer. The embedded runtime pins a different starter checksum for the default server. Neither installer contains a save or DLC.

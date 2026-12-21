@@ -6,19 +6,35 @@
 
 ## 中文
 
-角色切换现支持已解锁的翁卡。首次安装和跨版本更新请使用完整安装器。使用过 R9 客户端切换包的玩家请先按更新说明恢复。
+《红色沙漠》Windows x64 **1.0.0.4090** 非官方实验性联机 MOD。请从 Steam 启动正版游戏。玩家无需安装 Python 或 PowerShell 7。游戏内可切换已解锁的翁卡。
 
-《红色沙漠》Windows x64 **1.0.0.4090** 非官方实验性联机 MOD。使用正版 Steam 启动游戏，首装无需 Python 或 PowerShell 7。
+### 根据世界选择安装器
 
-首次请导入安装器提供的 CCE 压缩包，在 DMM 中启用并应用。旧玩家请使用原电脑、原昵称设置联机专用密码。默认服会备份并迁移已有角色的本篇 40 条主线，详见[迁移说明](CHANGELOG.md)。
+**默认服 `crimson.meriadoc.net:31337` 的新世界需要 `dlc_01`。** 加入前先确认服主使用的世界存档和新角色模板。世界决定所需的游戏资源，安装器决定 MOD 如何校验初始存档。两个安装包都不含 DLC 或存档。
+
+#### 有 DLC，加入默认服新世界
+
+1. 用有许可的账号在 Steam 安装并启用 `dlc_01`，确认游戏版本仍是 4090。
+2. 下载 [CrimsonMultiPlayer-0.2.2-4090-NewWorld-Setup.exe][newworld]。已装旧版 0.2.2 的玩家也请用此包更新，新版内置新世界模板的校验值。
+3. 按下方步骤安装，从 Steam 启动，在「选择游戏模式」中保留默认地址，点击「多人联机」。
+
+#### 无 DLC，加入本体世界
+
+1. 选择本体服务器，向服主确认世界存档和新角色模板都不依赖 DLC。
+2. 下载 [CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe][original]，按下方步骤安装。该包内置原模板的校验值。自建服使用自己的模板时，请另行安装服主提供的摘要文件。
+3. 从 Steam 启动，在「选择游戏模式」中将默认地址改为服主提供的 `域名:端口` 或 `IP:端口`，点击「多人联机」。
+
+有 DLC 的玩家也可以加入本体世界。自建服若要求 DLC，请先安装相应内容。只要正确放置该服的模板摘要，两个安装器都可用于自建服。服主请看[服务端启动说明][host]。
 
 ### 安装与加入
 
-1. 备份存档并关闭本游戏的 Steam 云同步。退出游戏，下载并运行 **CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe**，自动识别 Steam 目录，支持安装、更新、卸载。已有其他加载器时按兼容性提示操作，不要直接覆盖 winmm.dll。
-2. **CrimsonCoop.asi** 为单独发布的原生插件，供已有匹配版本的面板、ASI 加载器和安装记录的用户使用。单独复制 ASI 无法完成首次安装。更新整套组件请使用安装器。
-3. 加入自建服时，向可信服主获取 Launch.cmd 生成的公开模板摘要文件。用资源管理器打开 %LOCALAPPDATA%\CrimsonCoop，新建 TrustedStarters 文件夹并将文件原名放入。文件名是服务器证书的 SHA-256，内容是模板的 SHA-256。默认服内置校验值。无需传递私钥或个人存档。
-4. 用同一 Steam 账号先启动过一次单人游戏，确保本机有对应存档目录。从 Steam 启动，早期选择多人模式，输入昵称及域名或 IP:端口。默认 crimson.meriadoc.net:31337。首次加入下载服主模板，之后使用自己的联机进度。不要选择开篇场景 2164391936 的存档。出现个人存档覆盖提示请取消并退出。
-5. 在主菜单按 F8 切换面板。正常退出并等待进度上传、个人档恢复完成。不要强制关闭辅助进程。若提示补传，先处理待上传进度。S02 表示无法匹配当前 Steam 账号，勿删除其他账号目录。
+1. 备份存档并关闭本游戏的 Steam 云同步。用当前账号在单人模式至少保存一次，再正常退出。使用过 R9 切换包的玩家请先按[迁移说明](CHANGELOG.md)恢复。
+2. 运行上面选定的安装器。它能自动识别 Steam 目录，支持安装、更新和卸载。首次安装请在 DMM 中导入附带的 CCE 压缩包，启用并应用。若已有其他加载器，按兼容性提示操作，勿直接覆盖 `winmm.dll`。
+3. **仅自建服**需要向可信服主索取模板摘要文件。保留原文件名，放入 `%LOCALAPPDATA%\CrimsonCoop\TrustedStarters`，若目录不存在请新建。文件名为服务器证书的 SHA-256 加 `.sha256`，内容是模板的 SHA-256。请勿误用安装器的校验文件。默认服只使用内置摘要。
+4. 从 Steam 启动，填写服务器地址、用户名和联机专用密码，勾选「已确认关闭 Steam 云同步」，点击「多人联机」。老玩家请用原电脑和原昵称。服务器没有该角色时会下发模板，有角色时会加载独立联机进度。默认服迁移已有角色的本篇 40 条主线前会先备份。若出现个人档覆盖提示，请取消并退出。
+5. 主菜单按 **F8** 切换面板。正常退出，等待进度上传和单人档恢复完成，勿强制结束辅助进程。若提示补传，请先处理待上传进度。
+
+**常见问题**　提示「初始存档缺失或校验失败」时，先核对安装包或自建服摘要。单独更换 `CrimsonCoop.asi` 无法更新模板校验值，它仅适用于已有匹配面板、ASI 加载器和安装记录的玩家。S02 表示无法匹配当前 Steam 账号，请勿删除其他账号目录。若显示「场景不同」，请让服主确认模板已离开开篇场景 `2164391936`。
 
 ### 实现范围
 
@@ -30,19 +46,35 @@ Windows x64、VS 2022 桌面 C++、Windows SDK、Git、CMake 3.24+、.NET 10 SDK
 
 ## English
 
-Use the game menu to switch to an unlocked Oongka. Install or upgrade with the full setup. Restore an active R9 client switch package first.
+Unofficial experimental multiplayer MOD for **Crimson Desert 1.0.0.4090**, Windows x64. Start your licensed copy through Steam. Players do not need Python or PowerShell 7. You can switch to an unlocked Oongka in the game.
 
-Import CCE in DMM on first use. Returning players must use the original device and nickname to set a dedicated password. Read the [migration notes](CHANGELOG.md) before joining the default server, which updates 40 base story entries after backup.
+### Launching with or without DLC
 
-Unofficial experimental multiplayer MOD for **Crimson Desert 1.0.0.4090**, Windows x64. Launch your licensed copy through Steam. Players do not need Python or PowerShell 7.
+**The new world at `crimson.meriadoc.net:31337` requires `dlc_01`.** Check which world and starter template the host uses. The world determines which game resources you need. The installer sets the expected checksum for the default server's starter save. Neither package includes DLC or saves.
+
+#### With DLC · Join the new default world
+
+1. Install and enable `dlc_01` through Steam using an account that owns it. Check that the game is still on build 4090.
+2. Download [CrimsonMultiPlayer-0.2.2-4090-NewWorld-Setup.exe][newworld]. Update with this package even if the original 0.2.2 MOD is already installed. This build recognizes the new starter template.
+3. Follow the installation steps below. Launch from Steam, keep the default address in the mode selector and choose **Multiplayer** (`多人联机`).
+
+#### Without DLC · Join a base-game world
+
+1. Ask the host to confirm both the world save and the starter template work with the base game alone. The current default world requires DLC.
+2. Download [CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe][original] and follow the installation steps below. This package recognizes the original template. For a custom server template, also install the operator's checksum file as described below.
+3. Launch from Steam. In the mode selector, replace the default address with the host's `hostname:port` or `IP:port`, then choose **Multiplayer**.
+
+Players who own the DLC can also join base-game worlds. If a self-hosted world requires DLC, install the corresponding content. Either installer works for self-hosted servers once you supply that host's template checksum. See the [server startup guide][host] to host your own world.
 
 ### Install and join
 
-1. Back up your saves and disable Steam Cloud for this game. Close the game and run **CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe**. It detects Steam libraries and supports install, update and uninstall. Follow loader compatibility prompts. Do not overwrite another winmm.dll manually.
-2. **CrimsonCoop.asi** is the separate native plugin for an existing matching panel, ASI loader and installation record. Use Setup for a first installation or a complete update.
-3. For a self-hosted server, obtain the public .sha256 file generated by Launch.cmd from a trusted operator. Preserve its name and place it in %LOCALAPPDATA%\CrimsonCoop\TrustedStarters (create the folder if needed). The filename identifies the server certificate and its contents identify the template. The default server has a built-in digest. Never exchange private keys or personal saves.
-4. Run single player once with your current Steam account to create the local account folder. Launch through Steam and choose multiplayer at startup. Enter a nickname and hostname or IP:port. Default address is crimson.meriadoc.net:31337. New characters download the host's template. Returning players use their own progress. Avoid opening scene 2164391936. Cancel any unexpected personal save overwrite prompt.
-5. Press F8 at the main menu to toggle the panel. Exit normally and let the helper upload progress and restore personal saves. Resolve pending uploads before retrying. S02 means the active Steam account could not be matched. Keep all other account directories.
+1. Back up your saves, disable Steam Cloud for this game, save at least once in single player with the current account and exit normally. If you used the R9 switch package, follow the [restore instructions](CHANGELOG.md) first.
+2. Run the installer selected above. It detects Steam libraries and supports install, update and uninstall. On first use, import the bundled CCE archive into DMM, enable it and apply the changes. Follow loader compatibility prompts. Avoid overwriting `winmm.dll` manually.
+3. **Self-hosted servers only.** Obtain the public template checksum file from a trusted operator. Place it unchanged in `%LOCALAPPDATA%\CrimsonCoop\TrustedStarters`, creating the folder if needed. Its name is the SHA-256 of the server certificate plus `.sha256`. Its contents are the template SHA-256. The installer's checksum file serves a different purpose. The default server uses only the built-in checksum.
+4. Launch through Steam. Enter the address, username and dedicated multiplayer password. Confirm Steam Cloud is off and click **Multiplayer**. Returning players should use their original device and nickname. The host sends the starter template for new characters and restores separate progress for existing ones. The default server migration backs up existing characters before updating 40 base story entries. Cancel any unexpected personal save overwrite prompt and exit.
+5. Press **F8** at the main menu to toggle the panel. Exit normally and let the helper upload progress and restore personal saves. Resolve pending uploads before retrying.
+
+**Troubleshooting**  If the starter save is missing or fails verification, check the installer or the self-hosted server's template checksum. Replacing `CrimsonCoop.asi` alone cannot update the expected checksum. The standalone plugin requires a matching panel, ASI loader and installation record. S02 means the current Steam account could not be matched. Keep all other account directories. If scenes differ, ask the host to check that the template is past opening scene `2164391936`.
 
 ### Features and limits
 
@@ -65,3 +97,7 @@ ctest --test-dir .work/coop-build -C Release --output-on-failure
 Project code is GPL-3.0-only. Third-party materials retain their own terms. Game rights remain with their respective owners. Unofficial and unaffiliated.
 
 [CDMP upstream](https://github.com/itschaoticdev/cdmp/tree/2371474f65b2571739c75b9e3cb29c81d6bd273e) · [Original co-op project](https://github.com/blizz3010/CrimsonDesertCoop) · [Credits](coop/GameKit/CREDITS.md) · [Third-party notices](coop/GameKit/THIRD-PARTY-NOTICES.txt) · [LICENSE](LICENSE)
+
+[newworld]: https://github.com/MeriadocNet/CrimsonMultiPlayer/releases/download/v0.2.2-4090/CrimsonMultiPlayer-0.2.2-4090-NewWorld-Setup.exe
+[original]: https://github.com/MeriadocNet/CrimsonMultiPlayer/releases/download/v0.2.2-4090/CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe
+[host]: https://github.com/MeriadocNet/CrimsonDedicatedServer#readme

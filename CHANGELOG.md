@@ -1,3 +1,15 @@
+## v0.2.2-4090 · 新世界安装器 / NewWorld installer
+
+- **默认服新世界**　请用 `CrimsonMultiPlayer-0.2.2-4090-NewWorld-Setup.exe` 安装或更新。新安装器内置新版模板摘要，保留 DMM 与 CCE。请先通过 Steam 安装已获许可的 `dlc_01`。
+- **本体世界**　保留 `CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe`。无 DLC 的玩家请加入不依赖 DLC 的世界。自建服按 [README](README.md) 放置服主提供的模板摘要。
+- 本次无需更换单独的 ASI。只替换 ASI 无法更新模板校验值。两个安装器均不包含 DLC、个人档或服务器存档。
+
+### English
+
+- **New default world**　Install the licensed `dlc_01` through Steam and use `CrimsonMultiPlayer-0.2.2-4090-NewWorld-Setup.exe` for first installs and updates. This build includes the updated starter checksum, DMM and CCE.
+- **Base-game worlds**　The original `CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe` remains available. Choose a world that works without DLC. For self-hosted servers, follow the [README](README.md) to install the operator's starter checksum.
+- The standalone ASI is unchanged. Updating it alone cannot change the starter checksum. Neither package ships DLC, personal saves or host saves.
+
 ## v0.2.2-4090 · 翁卡角色切换 / Oongka switching
 
 **Windows x64 · 游戏 1.0.0.4090 · 预发布**
