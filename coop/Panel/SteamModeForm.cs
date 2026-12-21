@@ -2,9 +2,11 @@ using System.Text.Json;
 
 namespace CrimsonCoop.PanelApp;
 
+internal enum ProfileAction { Join, Retry, Discard }
+
 internal sealed class SteamModeForm : Form
 {
-    private readonly Func<string, string, bool, Task<string?>> prepare;
+    private readonly Func<string, string, ProfileAction, Task<string?>> prepare;
     private readonly TextBox address = Style.Entry("服务器域名或 IP 和端口", 259);
     private readonly TextBox nickname = Style.Entry("昵称", 20);
     private readonly TextBox password = Style.Entry("8–64 位联机专用密码，勿使用 Steam 密码",64);
@@ -28,23 +30,24 @@ internal sealed class SteamModeForm : Form
         ForeColor = Style.Ink, Dock = DockStyle.Fill, Margin = Padding.Empty, Cursor = Cursors.Hand
     };
     private readonly Label countdown = Style.TextLabel("", Style.Gold, align: ContentAlignment.MiddleRight);
-    private readonly Label message = Style.TextLabel("上次退出后未能回传进度？请用原服务器和昵称补传。", Style.Subtle, 9.5f);
+    private readonly Label message = Style.TextLabel("上次退出后未回传？请选择原服务器并填写原用户名补传。服务器换档后，可清空本机待同步进度再加入。", Style.Subtle, 9.5f);
     private readonly Button retry = Style.ActionButton("补传");
+    private readonly Button discard = Style.ActionButton("清空当前待同步进度");
     private readonly Button solo = Style.ActionButton("单人游戏");
     private readonly Button join = Style.ActionButton("多人联机", true);
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
     private long deadline;
     private bool busy, selecting;
 
-    internal SteamModeForm(Func<string, string, bool, Task<string?>> prepare)
+    internal SteamModeForm(Func<string, string, ProfileAction, Task<string?>> prepare)
         : this(prepare, new Favorites(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrimsonCoop"))) { }
 
-    internal SteamModeForm(Func<string, string, bool, Task<string?>> prepare, Favorites favorites)
+    internal SteamModeForm(Func<string, string, ProfileAction, Task<string?>> prepare, Favorites favorites)
     {
         this.prepare = prepare;
         SuspendLayout();
-        Style.Theme(this, "红色沙漠  ·  选择游戏模式", new Size(630, 530));
+        Style.Theme(this, "红色沙漠  ·  选择游戏模式", new Size(630, 560));
         MaximizeBox = MinimizeBox = false;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         AutoScroll = true;
@@ -96,8 +99,9 @@ internal sealed class SteamModeForm : Form
         cloud.CheckedChanged += (_, _) => { join.Enabled = cloud.Checked && !busy; ResetIdle(); };
         join.Enabled = false;
         solo.Click += (_, _) => Finish(DialogResult.Cancel);
-        join.Click += async (_, _) => await Submit(false);
-        retry.Click += async (_, _) => await Submit(true);
+        join.Click += async (_, _) => await Submit(ProfileAction.Join);
+        retry.Click += async (_, _) => await Submit(ProfileAction.Retry);
+        discard.Click += async (_, _) => await Submit(ProfileAction.Discard);
         AcceptButton = CancelButton = solo;
 
         static Control Row(string title, Control field) =>
@@ -109,7 +113,8 @@ internal sealed class SteamModeForm : Form
         fields.Padding = new Padding(16, 8, 16, 6);
         fields.BackColor = Style.Surface;
         var heading = Style.Cols((0, Style.TextLabel("选择游戏模式", Style.Ink, 16, true)), (220, countdown));
-        retry.Margin = new Padding(10, 8, 0, 8);
+        retry.Margin = new Padding(0, 3, 6, 3);
+        discard.Margin = new Padding(6, 3, 0, 3);
         solo.Margin = new Padding(0, 3, 6, 3);
         join.Margin = Padding.Empty;
         var joinFrame = Style.Rows((0, join));
@@ -118,7 +123,8 @@ internal sealed class SteamModeForm : Form
         joinFrame.Margin = new Padding(6, 3, 0, 3);
         Controls.Add(Style.Rows((44, heading),
             (40, Style.TextLabel("加入时备份并临时切换存档，退出后恢复单人档并回传进度。右侧确认仅跳过 MOD 提示。", Style.Subtle,9.5f)),
-            (226, fields), (42, Style.Cols((0, cloud), (0, confirmed))), (0, Style.Cols((0, message), (94, retry))),
+            (226, fields), (42, Style.Cols((0, cloud), (0, confirmed))), (0, message),
+            (46, Style.Cols((0, retry), (0, discard))),
             (54, Style.Cols((0, solo), (0, joinFrame)))));
         timer.Tick += (_, _) => TickIdle();
         ResumeLayout(true);
@@ -135,7 +141,7 @@ internal sealed class SteamModeForm : Form
     {
         base.OnShown(e);
         saved.ItemHeight = LogicalToDeviceUnits(29);
-        AutoScrollMinSize = LogicalToDeviceUnits(new Size(562, 490));
+        AutoScrollMinSize = LogicalToDeviceUnits(new Size(562, 540));
         var area = Screen.FromControl(this).WorkingArea;
         if (Width > area.Width || Height > area.Height)
         {
@@ -177,9 +183,9 @@ internal sealed class SteamModeForm : Form
         else if (DialogResult != DialogResult.OK) DialogResult = DialogResult.Cancel;
     }
 
-    private async Task Submit(bool uploadOnly)
+    private async Task Submit(ProfileAction action)
     {
-        if (busy || (!uploadOnly && !cloud.Checked)) return;
+        if (busy || (action == ProfileAction.Join && !cloud.Checked)) return;
         ResetIdle();
         string server = Bridge.Normalize(address.Text.Trim()) ?? "", name = nickname.Text.Trim();
         message.ForeColor = Style.Coral;
@@ -195,33 +201,71 @@ internal sealed class SteamModeForm : Form
             nickname.Focus();
             return;
         }
-        if (password.Text.Length<8 || password.Text.Any(char.IsControl))
+        if (action != ProfileAction.Discard && (password.Text.Length < 8 || password.Text.Any(char.IsControl)))
         {
             message.Text="请填写 8–64 位联机专用密码。";
             password.Focus();
             return;
         }
         timer.Stop();
-        confirmed.Enabled=password.Enabled=false;
         busy = true;
+        confirmed.Enabled = password.Enabled = discard.Enabled = false;
         address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = join.Enabled = retry.Enabled = false;
         countdown.Text = "请稍候";
         message.ForeColor = Style.Gold;
-        message.Text = uploadOnly ? "正在补传上次存档，请勿关闭游戏。" : "正在准备联机角色和独立存档，请稍候。";
-        string? error;
-        try { error = await prepare(server, name, uploadOnly); }
-        catch (Exception) { error = "准备失败，请检查连接后重试。"; }
-        busy = false;
-        confirmed.Checked=false;
-        confirmed.Enabled=password.Enabled=true;
-        if (error == null && !uploadOnly) { Finish(DialogResult.OK); return; }
-        address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = retry.Enabled = true;
-        join.Enabled = cloud.Checked;
-        message.Text = error ?? "补传成功。可以选择游戏模式了。";
-        message.ForeColor = error == null ? Style.Jade : Style.Coral;
-        solo.Focus();
-        ResetIdle();
-        timer.Start();
+        try
+        {
+            if (action == ProfileAction.Discard &&
+                MessageBox.Show(this,
+                    $"服务器  {server}\r\n用户名  {name}\r\n\r\n" +
+                    "将先备份，再清空此角色在本机的待同步进度。未上传的进度将不再回传。\r\n" +
+                    "单人档和服务器存档保持不变。下次加入时将从服务器重新获取存档。\r\n\r\n确认清空吗？",
+                    "清空当前待同步进度", MessageBoxButtons.OKCancel,
+                    MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+            {
+                message.ForeColor = Style.Subtle;
+                message.Text = "已取消清空，待同步进度已保留。";
+                return;
+            }
+            Notice(action switch
+            {
+                ProfileAction.Discard => "正在备份并清空本机待同步进度，请勿关闭游戏。",
+                ProfileAction.Retry => "正在补传上次存档，请勿关闭游戏。",
+                _ => "正在准备联机角色和独立存档，请稍候。"
+            });
+            string? error = await prepare(server, name, action);
+            if (error == null && action == ProfileAction.Join)
+            {
+                busy = false;
+                Finish(DialogResult.OK);
+                return;
+            }
+            message.Text = error ?? (action == ProfileAction.Discard
+                ? "已备份并清空本机待同步进度。点击「多人联机」从服务器重新获取存档。"
+                : "补传成功。可以选择游戏模式了。");
+            message.ForeColor = error == null ? Style.Jade : Style.Coral;
+        }
+        catch (Exception)
+        {
+            message.Text = action == ProfileAction.Discard
+                ? "未能确认清空结果，请先核对进度，暂勿补传。"
+                : "准备失败，请检查连接后重试。";
+            message.ForeColor = Style.Coral;
+        }
+        finally
+        {
+            if (busy)
+            {
+                busy = false;
+                if (action != ProfileAction.Discard) confirmed.Checked = false;
+                confirmed.Enabled = password.Enabled = discard.Enabled = true;
+                address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = retry.Enabled = true;
+                join.Enabled = cloud.Checked;
+                solo.Focus();
+                ResetIdle();
+                timer.Start();
+            }
+        }
     }
 
     protected override void Dispose(bool disposing)

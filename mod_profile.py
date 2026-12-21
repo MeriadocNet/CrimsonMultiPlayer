@@ -15,7 +15,7 @@ import isolation
 import player
 import player_files
 import steam_slots
-from player_sync import Player, Refused, Remote, resolve_server
+from player_sync import Player, Refused, Remote, cached_server_pin, resolve_server
 
 
 GUEST = "57F249B7FD91724A6BB11CAB85345201571F0D2871C740BAB80812D6C274558E"
@@ -78,23 +78,49 @@ def room_files(endpoint, room, name):
             pass
 
 
-def session(request, receive):
+@contextmanager
+def _exclusive(marker):
     import msvcrt
-    name = request["name"]
-    if not re.fullmatch(r"[\w-]{1,20}",name) or request["op"] not in ("join","retry"):
-        raise Refused("input")
-    if request["op"]=="join" and request.get("cloudOff") is not True:
-        raise Refused("cloud")
-    endpoint, pin = resolve_server(request["server"])
-    directory = player.identity_dir(pin,name)
-    marker = directory / "owner.lock"
     if os.path.lexists(marker):
         files._checked(marker)
     with marker.open("a+b") as lock:
+        lock.seek(0)
         try:
             msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         except OSError:
             raise Refused("busy") from None
+        yield
+
+
+def _discard(request):
+    if set(request) != {"op", "name", "server", "confirmed"} or request["confirmed"] is not True:
+        raise Refused("input")
+    # Use only an address and identity already known to this computer. Never
+    # establish a connection, create a key, or open the old save for upload.
+    address = request["server"]
+    pin = cached_server_pin(address)
+    if address.lower() == "crimson.meriadoc.net:31337" and pin != STARTER_SERVER:
+        raise Refused("pin")
+    directory = player.identity_dir(pin, request["name"], create=False)
+    base = files._directory(isolation.ROOT.parent)
+    with _exclusive(directory / "owner.lock"), _exclusive(base / "steam-slots.lock"):
+        if os.path.lexists(base / "steam-slots.pending.json"):
+            raise Refused("S07")
+        player.Progress.archive_pending(directory)
+    send(status="discarded")
+
+
+def session(request, receive):
+    name = request["name"]
+    if not re.fullmatch(r"[\w-]{1,20}",name) or request["op"] not in ("join","retry","discard"):
+        raise Refused("input")
+    if request["op"] == "discard":
+        return _discard(request)
+    if request["op"]=="join" and request.get("cloudOff") is not True:
+        raise Refused("cloud")
+    endpoint, pin = resolve_server(request["server"])
+    directory = player.identity_dir(pin,name)
+    with _exclusive(directory / "owner.lock"):
         client = Remote(endpoint,name,(pin,None),Player(directory,pin))
         if "password" in request:
             password = request["password"]

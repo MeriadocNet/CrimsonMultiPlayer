@@ -226,6 +226,138 @@ class ModProfileTests(unittest.TestCase):
         self.assertFalse(self.progress.outbox.exists())
         self.assertFalse(self.progress.pending.exists())
 
+    def interrupted_for_discard(self, *, upload=False):
+        server = self.root.parent / "Servers"
+        server.mkdir()
+        (server / (digest(JOIN["server"].encode()) + ".sha256")).write_text(PIN, encoding="ascii")
+
+        def disconnect():
+            self.checkpoint(self.active_profile())
+            if upload:
+                self.remote.exchange.side_effect = Refused("timeout")
+                return "exit"
+            return "crash"
+
+        with self.assertRaisesRegex(Refused, "^timeout$" if upload else "^pending$"):
+            worker.session(JOIN, disconnect)
+        self.remote.exchange.side_effect = self.exchange
+        for mock in (self.resolve, self.connect, worker.Player, self.remote.exchange):
+            mock.reset_mock()
+        self.messages.clear()
+        return dict(RETRY, op="discard", confirmed=True)
+
+    def test_discard_archives_only_selected_queue_without_connecting(self):
+        request = self.interrupted_for_discard(upload=True)
+        receipt = self.progress.pending.read_bytes()
+        envelope = self.progress.outbox.read_bytes()
+        profile, _, _ = self.progress._receipt(self.progress.pending)
+        keep = [self.directory / "player.dpapi", self.progress.previous,
+                player.identity_dir(PIN, "访客1") / "pending.bin",
+                player.identity_dir("B" * 64, JOIN["name"]) / "pending.bin"]
+        for path in keep:
+            path.write_bytes(b"unrelated")
+
+        worker.session(dict(request, server=request["server"].upper()), self.fail)
+        self.assertEqual(self.messages, [{"status": "discarded"}])
+        self.assertFalse(self.progress.pending.exists())
+        self.assertFalse(self.progress.outbox.exists())
+        archived, = (self.directory / "Discarded").iterdir()
+        self.assertEqual((archived / "pending.bin").read_bytes(), receipt)
+        self.assertEqual((archived / "upload.bin").read_bytes(), envelope)
+        self.assertEqual(player_slots.recover(self.directory, self.identity, digest(envelope)), envelope)
+        self.assertEqual(player_files.pack(profile), self.identity.open(envelope))
+        for path in keep:
+            self.assertEqual(path.read_bytes(), b"unrelated")
+        with self.assertRaisesRegex(Refused, "^missing$"):
+            worker.session(request, self.fail)
+        for mock in (self.resolve, self.connect, worker.Player, self.remote.exchange):
+            mock.assert_not_called()
+        with self.assertRaisesRegex(Refused, "^missing$"):
+            worker.session(RETRY, self.fail)
+        self.remote.exchange.assert_not_called()
+
+    def test_discard_then_steam_join_uses_new_starter_and_restores_personal(self):
+        request = self.interrupted_for_discard()
+        previous, _, _ = self.progress._receipt(self.progress.pending)
+        personal = self.local / "Pearl Abyss/CD/save/123/slot102"
+        personal.mkdir(parents=True)
+        for leaf in ("save.save", "lobby.save"):
+            (personal / leaf).write_bytes(b"personal")
+        worker.session(request, self.fail)
+        self.assertEqual(self.messages, [{"status": "discarded"}])
+        self.assertEqual((previous / SLOT / "save.save").read_bytes(), b"fixture: game")
+        body = b"CDST1" + struct.pack("<II", 4, 5) + b"seedlobby"
+        self.remote.starter = body + hashlib.sha256(body).digest()
+
+        def play():
+            profile = self.active_profile("continue")
+            self.assertNotEqual(profile, previous)
+            self.assertFalse((profile / SLOT).exists())
+            self.assertEqual((personal / "save.save").read_bytes(), b"seed")
+            self.assertEqual((personal / "lobby.save").read_bytes(), b"lobby")
+            run = self.root / "SteamSlots" / profile.parent.name
+            (run / "ready-5100.flag").rename(run / "active-5100.flag")
+            return "exit"
+
+        game = Mock(started_ns=time.time_ns())
+        with (patch.multiple(worker, STARTER_SERVER=PIN, STARTER_DIGEST=digest(self.remote.starter)),
+              patch.object(worker.steam_slots, "_Game", return_value=game)):
+            worker.session(dict(JOIN, steamSlots=True, gamePid=5100,
+                                deadline=time.time_ns() // 1_000_000 + 45000), play)
+        self.assertEqual(self.messages[-1], {"status": "saved"})
+        self.assertEqual(self.remote.exchange.call_args_list, [call("pull"), call("push", None, self.blob)])
+        for leaf in ("save.save", "lobby.save"):
+            self.assertEqual((personal / leaf).read_bytes(), b"personal")
+
+    def test_discard_requires_confirmation_and_known_local_identity(self):
+        request = self.interrupted_for_discard()
+        before = self.progress.pending.read_bytes()
+        identities = set(self.directory.parent.iterdir())
+        for change, code in ((dict(confirmed=False), "input"), (dict(confirmed=1), "input"),
+                             (dict(old=str(self.local)), "input"), (dict(password=""), "input"),
+                             (dict(server="synthetic.invalid:31338"), "missing"),
+                             (dict(name="访客2"), "missing"), (dict(server="unknown.invalid:31337"), "missing")):
+            with self.subTest(change=change), self.assertRaisesRegex(Refused, "^" + code + "$"):
+                worker.session(dict(request, **change), self.fail)
+        del request["confirmed"]
+        with self.assertRaisesRegex(Refused, "^input$"):
+            worker.session(request, self.fail)
+        self.assertEqual(set(self.directory.parent.iterdir()), identities)
+        self.assertEqual(self.progress.pending.read_bytes(), before)
+        for mock in (self.resolve, self.connect, worker.Player, self.remote.exchange):
+            mock.assert_not_called()
+
+    def test_discard_respects_player_lock_steam_lock_and_unfinished_restore(self):
+        import msvcrt
+        request = self.interrupted_for_discard()
+        before = self.progress.pending.read_bytes()
+        for path in (self.directory / "owner.lock", self.root.parent / "steam-slots.lock"):
+            with self.subTest(lock=path.name), path.open("a+b") as handle:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                with self.assertRaisesRegex(Refused, "^busy$"):
+                    worker.session(request, self.fail)
+        marker = self.root.parent / "steam-slots.pending.json"
+        marker.write_bytes(b"restore")
+        with self.assertRaisesRegex(Refused, "^S07$"):
+            worker.session(request, self.fail)
+        self.assertEqual(marker.read_bytes(), b"restore")
+        self.assertEqual(self.progress.pending.read_bytes(), before)
+        self.assertFalse(self.messages)
+
+    def test_discard_rolls_back_outbox_if_pending_is_in_use(self):
+        request = self.interrupted_for_discard(upload=True)
+        receipt = self.progress.pending.read_bytes()
+        envelope = self.progress.outbox.read_bytes()
+        # Windows denies the rename until this open handle closes.
+        with self.progress.pending.open("rb"), self.assertRaisesRegex(Refused, "^archive$"):
+            worker.session(request, self.fail)
+        self.assertFalse(self.messages)
+        self.assertEqual(self.progress.pending.read_bytes(), receipt)
+        self.assertEqual(self.progress.outbox.read_bytes(), envelope)
+        worker.session(RETRY, self.fail)
+        self.remote.exchange.assert_called_once_with("push", None, envelope)
+
     def test_missing_old_run_blocks_join_and_retry_without_replacing_receipt(self):
         with self.assertRaisesRegex(Refused, "^pending$"):
             worker.session(JOIN, lambda: "")

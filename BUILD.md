@@ -37,6 +37,6 @@ For the 0.2.2 camp test build, configure CMake with `-DCOOP_CAMP_TRACE=ON`.
 
 ### v0.2.2-4090 · NewWorld
 
-当前分支编译出的安装器使用默认服新世界的模板摘要。原版 DMM 安装器源码保留在 `v0.2.2-4090` 标签。两者的区别是默认服初始存档的校验值，均不包含存档或 DLC。
+当前分支编译出的 NewWorld R2 安装器包含清空待同步进度按钮和新世界的模板摘要。原版 DMM 安装器源码保留在 `v0.2.2-4090` 标签。所有安装器均不包含存档或 DLC。
 
-Build this branch for the NewWorld installer. Use tag `v0.2.2-4090` for the original DMM installer. The embedded runtime pins a different starter checksum for the default server. Neither installer contains a save or DLC.
+Build this branch for the NewWorld R2 installer with the pending progress archive action. Use tag `v0.2.2-4090` for the original DMM installer. The embedded runtime pins a different starter checksum for the default server. Neither installer contains a save or DLC.

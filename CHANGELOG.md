@@ -1,3 +1,15 @@
+## v0.2.2-4090 · 换档后的待同步进度 / NewWorld R2
+
+- 新安装器 `CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe` 在「补传」旁增加「清空当前待同步进度」。换档时请核对原服务器、用户名并确认。旧记录仅在本机归档，单人档和服务端数据保持不变。
+- 点击「多人联机」后重新取档。服务端已重置角色时使用新模板，否则继续服务端已有进度。清空不需要密码，正常登录仍需联机密码。详细步骤见 [README](README.md)。
+- 客户端和服务端版本均为 0.2.2。此次只更新客户端面板及内置存档组件，已运行 NewWorld 服务端的服主无需重装。单独替换 ASI 无法增加按钮。
+
+### English
+
+- The R2 installer adds **Discard pending progress** (清空当前待同步进度) beside Retry. Confirm the original server and username after a world reset. The MOD archives this local queue and preserves single-player saves and server data.
+- Choose Multiplayer to fetch the current save. Reset characters receive the new template. Existing server characters retain their progress. Discarding works offline, and joining still requires the multiplayer password. See the [README](README.md).
+- Both projects remain on 0.2.2. Only the client panel and embedded save worker changed. Existing NewWorld hosts need no update. Install the full client update to get the button.
+
 ## v0.2.2-4090 · 新世界安装器 / NewWorld installer
 
 - **默认服新世界**　请用 `CrimsonMultiPlayer-0.2.2-4090-NewWorld-Setup.exe` 安装或更新。新安装器内置新版模板摘要，保留 DMM 与 CCE。请先通过 Steam 安装已获许可的 `dlc_01`。

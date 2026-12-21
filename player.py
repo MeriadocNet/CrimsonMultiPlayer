@@ -36,12 +36,46 @@ def _load(path, limit):
 
 class Progress:
     """An unacknowledged local version must survive crashes and a lost commit response."""
+    PENDING = "pending.bin"
+    OUTBOX = "upload.bin"
+
     def __init__(self, directory, remote):
         self.remote = remote
         self.player = remote.player
-        self.pending = directory / "pending.bin"
-        self.outbox = directory / "upload.bin"
+        self.pending = directory / self.PENDING
+        self.outbox = directory / self.OUTBOX
         self.previous = directory / "last-profile.bin"
+
+    @classmethod
+    def archive_pending(cls, directory):
+        """Caller holds both locks. Retire the queue, leaving all game saves in place."""
+        pending, outbox = directory / cls.PENDING, directory / cls.OUTBOX
+        if not os.path.lexists(pending):
+            raise Refused("missing")
+        try:
+            coop_gameplay._directory(directory)
+            coop_gameplay._checked(pending)
+            queued = os.path.lexists(outbox)
+            if queued:
+                coop_gameplay._checked(outbox)
+            base = directory / "Discarded"
+            base.mkdir(exist_ok=True)
+            coop_gameplay._directory(base)
+            archive = base / (time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:12])
+            archive.mkdir()
+            coop_gameplay._directory(archive)
+            # Same-volume renames preserve the original files and ACLs. The
+            # pending receipt is the join gate, so move it last, never first.
+            if queued:
+                outbox.rename(archive / cls.OUTBOX)
+            try:
+                pending.rename(archive / cls.PENDING)
+            except OSError:
+                if queued:
+                    (archive / cls.OUTBOX).rename(outbox)
+                raise
+        except (OSError, RuntimeError, ValueError):
+            raise Refused("archive") from None
 
     def begin(self, *, solo=False, desktop_account=None):
         if os.path.lexists(self.pending):
@@ -141,14 +175,17 @@ class Progress:
         return bool(data)
 
 
-def identity_dir(pin, name):
+def identity_dir(pin, name, *, create=True):
     # A different pin, a different player name, or another Windows profile
     # creates a different local identity. No secret is derived from the name.
     base = Path(os.environ["LOCALAPPDATA"])
     coop_gameplay._directory(base)
     for child in ("CrimsonCoop","Players",digest((pin + "/" + name.casefold()).encode())):
         base /= child
-        base.mkdir(exist_ok=True)
+        if create:
+            base.mkdir(exist_ok=True)
+        elif not os.path.lexists(base):
+            raise Refused("missing")
         coop_gameplay._directory(base)
     return base
 

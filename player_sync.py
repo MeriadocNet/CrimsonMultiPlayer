@@ -37,17 +37,26 @@ def digest(data):
     return hashlib.sha256(data).hexdigest().upper()
 
 
-def endpoint(address):
+def _server_address(address):
     host, port = address.rsplit(":", 1)
     if not re.fullmatch("[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
         raise ValueError("Invalid port")
     try:
-        addresses = [ipaddress.IPv4Address(host)]
+        ip = ipaddress.IPv4Address(host)
     except ipaddress.AddressValueError:
         labels = host.split(".")
         if (len(host) > 253 or len(labels) < 2 or labels[-1].isdigit() or not all(
                 re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s) for s in labels)):
             raise ValueError("Invalid host") from None
+        ip = None
+    return host, int(port), ip
+
+
+def endpoint(address):
+    host, port, ip = _server_address(address)
+    if ip is not None:
+        addresses = [ip]
+    else:
         # Resolve once per launch. Use that same address for the save transfer,
         # TCP lobby and UDP gameplay even if the DNS name has multiple records.
         try:
@@ -196,6 +205,27 @@ def _read_pin(path):
     return pin
 
 
+def _pin_file(folder, host, port):
+    key = digest(f"{host.lower()}:{port}".encode("ascii"))
+    return folder / (key + ".sha256")
+
+
+def cached_server_pin(address):
+    """Look up an existing server for local maintenance. Never resolve or enroll one."""
+    try:
+        host, port, _ = _server_address(address)
+    except (ValueError, AttributeError):
+        raise Refused("input") from None
+    try:
+        folder = _directory(Path(os.environ["LOCALAPPDATA"]) / "CrimsonCoop" / "Servers")
+    except FileNotFoundError:
+        raise Refused("missing") from None
+    path = _pin_file(folder, host, port)
+    if not os.path.lexists(path):
+        raise Refused("missing")
+    return _read_pin(path)
+
+
 def server_pin(address, addr):
     """Remember the public certificate for the typed name, not a rotating DNS answer."""
     folder = _directory(Path(os.environ["LOCALAPPDATA"]))
@@ -203,8 +233,7 @@ def server_pin(address, addr):
         folder = folder / part
         folder.mkdir(exist_ok=True)
         _directory(folder)
-    key = digest(f"{address.rsplit(':',1)[0].lower()}:{addr[1]}".encode("ascii"))
-    path = folder / (key + ".sha256")
+    path = _pin_file(folder, address.rsplit(":", 1)[0], addr[1])
     if os.path.lexists(path):
         return _read_pin(path)
     with _channel(addr) as (wire, pin):

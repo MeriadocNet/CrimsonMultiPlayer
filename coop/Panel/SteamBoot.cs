@@ -46,8 +46,9 @@ internal static class SteamBoot
         "layout" => "M02 联机运行库路径异常，请核对安装位置。",
         "version" => "N01 服务器协议不兼容，请核对版本。",
         "input" => "M03 请核对昵称和服务器地址。",
-        "pending" => "有待回传的联机进度，请先用原昵称补传。",
-        "old" => "原目录有未完成进度，请点击补传并选择原联机目录。",
+        "pending" => "有待回传的联机进度，请用原用户名补传。若服务器已换档，可选择「清空当前待同步进度」。",
+        "old" => "原目录有未完成进度，请点击补传并选择原联机目录。若服务器已换档，可选择「清空当前待同步进度」。",
+        "archive" => "待同步进度备份或校验失败，请检查本机磁盘空间和目录权限。",
         "missing" => "没有找到待回传的进度。",
         "offline" => "服务器世界尚未就绪，请稍后重试。",
         "full" => "服务器已满，请等待空位。",
@@ -200,13 +201,13 @@ internal static class SteamBoot
         SteamModeForm? login=null;
         string? grant=null;
         long deadline=DateTimeOffset.UtcNow.AddSeconds(110).ToUnixTimeMilliseconds();
-        Task<string?> Prepare(string address,string name,bool retry) => ProcessProfile(address,name,retry,null);
-        async Task<string?> ProcessProfile(string address,string name,bool retry,string? old)
+        Task<string?> Prepare(string address,string name,ProfileAction action) => ProcessProfile(address,name,action,null);
+        async Task<string?> ProcessProfile(string address,string name,ProfileAction action,string? old)
         {
             Process? job=null;
             try
             {
-                if(!retry && !login!.ConfirmedMods)
+                if(action==ProfileAction.Join && !login!.ConfirmedMods)
                 {
                     var warnings=await Task.Run(()=>ModWarnings(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,".."))));
                     if(warnings.Length!=0)
@@ -226,7 +227,23 @@ internal static class SteamBoot
                 };
                 foreach (var arg in new[]{"-I","-B","-X","utf8",Path.Combine(dir,"mod_profile.py")})
                     start.ArgumentList.Add(arg);
+                if(action==ProfileAction.Discard && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()>=deadline)
+                    return Explain("late");
                 job=Process.Start(start) ?? throw new IOException();
+                if(action==ProfileAction.Discard)
+                {
+                    // This is a local operation. Never send credentials, join or hand off Steam slots.
+                    await job.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new{
+                        op="discard", server=address, name, confirmed=true
+                    }));
+                    var response=await ReadAsync(job);
+                    return response.GetProperty("status").GetString() switch {
+                        "discarded"=>null,
+                        "error"=>Explain(response.GetProperty("error").GetString() ?? ""),
+                        _=>Explain("io")
+                    };
+                }
+                bool retry=action==ProfileAction.Retry;
                 await job.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new{
                     op=retry?"retry":"join",server=address,name,cloudOff=!retry,old,
                     steamSlots=!retry,story40=!retry,gamePid,deadline,password=login!.Password
@@ -270,7 +287,7 @@ internal static class SteamBoot
                         UseDescriptionForTitle=true,ShowNewFolderButton=false
                     };
                     if (picker.ShowDialog()!=DialogResult.OK) return "已取消补传，原进度已保留。";
-                    return await ProcessProfile(address,name,true,picker.SelectedPath);
+                    return await ProcessProfile(address,name,ProfileAction.Retry,picker.SelectedPath);
                 }
                 if (retry) return status switch {
                     "saved"=>null, "empty"=>"上次未产生完整存档。可以重新选择多人联机。", _=>Explain("io")
@@ -284,7 +301,7 @@ internal static class SteamBoot
                 job=null;
                 return null;
             }
-            catch (Exception) { return Explain("io"); }
+            catch (Exception) when (action!=ProfileAction.Discard) { return Explain("io"); }
             finally { if (job!=null) { job.StandardInput.Close(); job.Dispose(); } }
         }
 
