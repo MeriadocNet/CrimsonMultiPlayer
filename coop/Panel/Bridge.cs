@@ -49,6 +49,21 @@ internal sealed class Bridge : IDisposable
     public Pilot Local => sample is {} s && Fresh(s.At,LinkLifetime) ? s.Local : Pilot.Idle;
     public byte Entry => sample is {} s && Fresh(s.At,LinkLifetime) ? s.Entry : (byte)0;
 
+    // An older lobby echoes the character record but cannot accept Oongka's
+    // role. Fill only our own roster row, never the shared game/lobby state.
+    internal Snapshot? ForRoster(Snapshot? current)
+    {
+        if (current is not {HideHost:true,HostReady:true,PlayerLink:6,LinkEpoch:>0} ||
+            sample is not {ActiveHero:3,HeroRecord:not null,Local.InWorld:true,Link.Status:6} game ||
+            !Fresh(game.At,LinkLifetime) || current.LinkEpoch!=game.Link.Epoch) return current;
+        int index=Array.FindIndex(current.Members,m=>m.Id==current.Self && m.ActiveHero==0 &&
+            m.HeroRecord==game.HeroRecord && m.Pilot.InWorld && m.Pilot.Scene==game.Local.Scene);
+        if (index<0) return current;
+        var members=(Member[])current.Members.Clone();
+        members[index]=members[index] with { ActiveHero=3 };
+        return current with { Members=members };
+    }
+
     internal void EnableAutomaticEntry() => automaticEntry=true;
     internal bool EntrySent => Volatile.Read(ref entryCommand)==Sent;
 
@@ -369,7 +384,7 @@ internal sealed class Bridge : IDisposable
                     await pipe.ReadExactlyAsync(peer,timeout.Token);
                     int ping=BitConverter.ToInt32(peer,32);
                     // v6 bits 2..3 report the observed hero, separate from entry and hotkeys.
-                    if ((data[0]==6 ? (data[32]>>2) is not (1 or 2) : data[32]>3) || data[33]>7 || data[34]>8 || (data[0]>=5 ? (data[35]&~64) is 0 or >32 || !local.InWorld || data[33]!=6 : data[35]!=0) ||
+                    if ((data[0]==6 ? (data[32]>>2) is not (1 or 2 or 3) : data[32]>3) || data[33]>7 || data[34]>8 || (data[0]>=5 ? (data[35]&~64) is 0 or >32 || !local.InWorld || data[33]!=6 : data[35]!=0) ||
                         peer[0]!=3 || peer[1]!=1 || ping is < -1 or >= LinkLifetime)
                         throw new InvalidDataException();
                     // Pipe v4 appends the local WorldLink session epoch. A

@@ -18,7 +18,7 @@ import steam_slots
 from player_sync import Player, Refused, Remote, resolve_server
 
 
-GUEST = "8AC6FCF3D32D2C2DD531F37C22416AA70C105F44F462773806A8E840403654BC"
+GUEST = "57F249B7FD91724A6BB11CAB85345201571F0D2871C740BAB80812D6C274558E"
 HERE = Path(__file__).resolve().parent
 # Public certificate fingerprint of the 4090 room. The hostname and direct
 # IPv4 address negotiate the same feature. Other CD/2 listeners stay compatible.
@@ -199,7 +199,8 @@ def diagnostic(exc):
     # account numbers, save bytes or arbitrary exception text.
     codes = {
         "desktop_missing":"S01","desktop_account":"S02","save_layout":"S03",
-        "account_name":"S03","account_layout":"S04","slot_contents":"S05",
+        "account_name":"S03","desktop_extra_dir":"S04D","desktop_extra_file":"S04F","desktop_duplicate":"S04N",
+        "account_layout":"S04","slot_contents":"S05",
         "empty_original":"S05","unsafe_entry":"S06","restore_pending":"S07",
         "game_already_loading":"S08","ambiguous_game":"S09","game_identity":"S10",
         "unexpected_local_profile":"S11","different_player_account":"account",

@@ -65,6 +65,17 @@ class SwapTests(unittest.TestCase):
         self.game.wait.assert_called_once()
         self.game.close.assert_called_once()
 
+    def test_account_shell_metadata_stays_local(self):
+        for name in ("desktop.ini", "Thumbs.db", ".DS_Store"):
+            write(self.account / name, b"untouched")
+        self.personal = tree(self.desktop)
+        pair(self.player / "slot102", b"download")
+        with self.guard():
+            self.ready.rename(self.active)
+            self.assertEqual((self.account / "desktop.ini").read_bytes(), b"untouched")
+        self.recovered()
+        self.assertEqual({p.name for p in self.player.iterdir()}, {"slot102"})
+
     def test_desktop_extras_stay_local_during_swap(self):
         write(self.desktop / "desktop.ini", b"keep")
         pair(self.desktop / "SomeBackup/slot7", b"backup")
@@ -216,6 +227,42 @@ class SwapTests(unittest.TestCase):
                 user.return_value = None
         self.recovered()
         self.assertFalse((self.save / "67890").exists())
+
+    def test_other_accounts_duplicate_slots_and_extras_do_not_affect_current_player(self):
+        other = self.desktop / "67890"
+        pair(other / "slot1", b"other personal")
+        pair(other / "slot01", b"other duplicate")
+        pair(other / "Backup/slot1", b"other backup")
+        write(other / "extra.txt", b"other notes")
+        write(self.account / "Thumbs.db", b"shell metadata")
+        self.personal = tree(self.desktop)
+        untouched = tree(other)
+        pair(self.player / "slot1", b"download")
+        with patch.object(swap, "_active_user", return_value=self.account.name):
+            with self.guard(expected_account=self.account.name):
+                self.assertEqual(tree(other), untouched)
+                self.assertFalse((self.run / "Backup/Steam" / other.name).exists())
+                self.assertEqual((self.account / "slot1/save.save").read_bytes(), b"download")
+                self.ready.rename(self.active)
+                pair(self.account / "slot1", b"live update")
+        self.recovered()
+        self.assertEqual({p.name for p in self.save.iterdir()}, {self.account.name})
+        self.assertEqual({p.name for p in self.player.iterdir()}, {"slot1"})
+        self.assertEqual((self.player / "slot1/save.save").read_bytes(), b"live update")
+
+    def test_duplicate_in_selected_account_never_falls_back_to_clean_sibling(self):
+        pair(self.account / "slot01", b"duplicate")
+        pair(self.desktop / "67890/slot1", b"other personal")
+        pair(self.player / "slot1", b"download")
+        before = tree(self.desktop), tree(self.save)
+        with patch.object(swap, "_active_user", return_value=self.account.name):
+            with self.assertRaisesRegex(ValueError, "desktop_duplicate"):
+                with self.guard(expected_account=self.account.name):
+                    self.fail("ambiguous selected slots must not be switched")
+        self.assertEqual((tree(self.desktop), tree(self.save)), before)
+        self.assertFalse(self.pending.exists())
+        self.assertFalse(self.ready.exists())
+        self.game.wait.assert_not_called()
 
     def test_account_changed_after_download_or_missing(self):
         (self.desktop / "67890").mkdir()

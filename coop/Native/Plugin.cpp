@@ -179,7 +179,7 @@ bool Sync(HANDLE pipe,const Input& data,Frame& result,Point& target,HudState& hu
                 *(FARPROC*)&readHero=GetProcAddress(guest,"cdmp_party_hero_record");
                 const unsigned encoded=readHero ? readHero() : 0u;
                 const unsigned role=encoded>>8, slot=encoded&0xbfu;
-                if(slot>=1 && slot<=32 && role<=2) {
+                if(slot>=1 && slot<=32 && role<=3) {
                     request[0].version=role ? 6 : 5;
                     request[0].keys|=role<<2;
                     request[0].keys|=encoded<<24;

@@ -346,17 +346,33 @@ Bytes g_user;""")
     return party_appearance;
 }
 uint32_t capture_template_generation() {""")
-    code = _replace(code, "if (op == kOpChangedEquipByQuickSlotAck && size == 5 + 6) {", """if ((op==2872 || op==2696) && size==5+77) {
+    code = _replace(code, "void capture_wallup(uint64_t now) {", """// Writer thread under g_mutex. Never replay a previous hero's cached action.
+void party_apply_locked() {
+    party_active.store(party_choice.member(party_choice.model).actor);
+    party_focus_until.store(0);
+    party_hero_sample.store(0);
+    g_own_last_action.clear();
+    g_own_walk_move.clear();
+    g_last_move.clear();
+}
+void capture_wallup(uint64_t now) {""")
+    code = _replace(code, "if (op == kOpChangedEquipByQuickSlotAck && size == 5 + 6) {", """if (op==2966 && size==5+60) {
+        uint32_t player=0,target=0;
+        std::memcpy(&player,packet+5,4);
+        std::memcpy(&target,packet+5+16,4);
+        std::lock_guard lock(g_mutex);
+        if (player==g_player_key) party_choice.focus(player,target,GetTickCount64());
+    }
+    if ((op==2872 || op==2696) && size==5+77) {
         uint32_t who=0,id=0;
         std::memcpy(&who,packet+5,4);
         std::memcpy(&id,packet+9,4);
         party_switch.status(who,id,op==2872,GetTickCount64());
-        uint32_t active=0;
-        if (party_switch.actor==g_controlled_key.load() && party_choice.confirm(party_switch.role,active)) {
+        if (party_switch.role && party_switch.actor==g_controlled_key.load() && g_local_in_world.load()) {
             std::lock_guard lock(g_mutex);
-            party_active.store(active);
-            g_last_move.clear();
-            party_focus_until.store(0);
+            if (party_switch.actor==g_player_key && party_choice.confirm(party_switch.role,GetTickCount64()))
+                party_apply_locked();
+            party_switch={};
         }
     }
     if (op == kOpChangedEquipByQuickSlotAck && size == 5 + 6) {""")
@@ -364,24 +380,27 @@ uint32_t capture_template_generation() {""")
         ++g_own_self_revives;
         if(op==kOpGameLoadingStartReqOwn) {
             std::lock_guard lock(g_mutex);
-            party_appearance.clear(); party_choice={}; party_active.store(0); g_last_move.clear();
+            party_appearance.clear(); party_choice={}; party_apply_locked();
         }
         party_switch={}; party_hero_sample.store(0); party_focus_until.store(0);
     }
     if (op==2967 && size==10) {
         uint32_t model=0;
         std::memcpy(&model,packet+5,4);
-        party_choice.select(model,GetTickCount64());
+        party_switch={};
+        party_choice.select(g_local_in_world.load() ? model : 0,GetTickCount64());
     }
     if (op==2769 && size==5+55) {
-        party_choice.begin(GetTickCount64());
         auto current=g_controlled_key.load();
-        party_switch.request(g_local_in_world.load() && current==g_own_key ? current : 0,GetTickCount64());
+        if (current && g_local_in_world.load() && current==g_own_key) {
+            party_choice.begin(GetTickCount64());
+            party_switch.request(current,GetTickCount64());
+        }
         party_hero_sample.fetch_and(~uint64_t(0x300));
         party_focus_until.store(0);
     }""")
     code = _replace(code, "g_user = std::move(payload);", """party_switch={}; party_hero_sample.store(0);
-        party_choice={}; party_active.store(0); g_last_move.clear();
+        party_choice={}; party_apply_locked();
         g_user = std::move(payload);""")
     code = _replace(code, "if (!g_own_key || key != g_own_key) return;", """if (!g_own_key || key != g_own_key) return;
     if (kind==proto::EventKind::StartAction && payload.size()==729) {
@@ -398,7 +417,12 @@ uint32_t capture_template_generation() {""")
             actor=0; party_focus_until.store(0);
         }
     }""")
-    code = _replace(code, "if (ck && ck != g_controlled_key.exchange(ck)) {", """{
+    code = _replace(code, "if (now - g_controlled_checked_ms >= 1000) {", """const auto party_now=GetTickCount64();
+    const bool resolving=party_choice.pending(party_now);
+    if (now - g_controlled_checked_ms >= (resolving && g_local_in_world.load() ? 200u : 1000u)) {""")
+    code = _replace(code, "if (ck && ck != g_controlled_key.exchange(ck)) {", """const auto local=resolving && ck && g_local_in_world.load()
+            ? g_reader.read() : std::optional<game::PlayerSnapshot>{};
+        {
             std::lock_guard lock(g_mutex);
             unsigned encoded=0;
             if (ck && ck==g_player_key && g_local_in_world.load() && g_user.size()>=23 &&
@@ -407,7 +431,19 @@ uint32_t capture_template_generation() {""")
                 13u+g_user[11]+256u*g_user[12]==g_user.size()) encoded=g_user[22]+1u;
             if (!encoded || ck!=g_controlled_key.load()) party_focus_until.store(0);
             if (!encoded || ck!=party_switch.actor) party_switch={};
-            const unsigned role=party_active.load() ? 2u : party_header(g_user,g_user_key,1,1) ? 1u : 0u;
+            const bool valid=encoded && party_header(g_user,g_user_key,1,1);
+            if (resolving && valid && local) {
+                auto distance=[&](uint32_t key) {
+                    const auto p=game::actor_world_position(key);
+                    if (!p) return -1.0f;
+                    const auto& here=local->position;
+                    const float x=p->x-here.x, y=p->y-here.y, z=p->z-here.z;
+                    return std::sqrt(x*x+y*y+z*z);
+                };
+                if (party_choice.observe(ck,party_now,distance)) party_apply_locked();
+            } else party_choice.matches=0;
+            const unsigned role=valid ? party_choice.role() : 0u;
+            if (role>1) encoded=party_choice.member(party_choice.model).child+1u;
             party_hero_sample.store((GetTickCount64()<<10)|(role<<8)|encoded);
         }
         if (ck && ck != g_controlled_key.exchange(ck)) {""")
@@ -435,11 +471,8 @@ extern "C" __declspec(dllexport) unsigned cdmp_party_hero_record() noexcept {
 }
 """
     marker="    if (keys::is_class(key, keys::kClassUser) && payload[0x0D] == off::kLoadKindMount) {"
-    code=_replace(code,marker,"""    if (key==g_user_key && party_header(payload,key,4,4) &&
-        keys::is_game_world_key(u32_at(payload,14))) {
-        party_choice.owned=u32_at(payload,14);
-        if (party_active.load()) party_active.store(party_choice.owned);
-    }
+    code=_replace(code,marker,"""    if (key==g_user_key && party_choice.learn(payload,key) &&
+        party_choice.member(party_choice.model).actor!=party_active.load()) party_apply_locked();
 """ + marker)
     marker="    const uint32_t key = u32_at(payload, 0);"
     code=_replace(code,marker,"""    if (const auto active=party_active.load()) {
@@ -449,13 +482,13 @@ extern "C" __declspec(dllexport) unsigned cdmp_party_hero_record() noexcept {
     }
 """ + marker)
     code=_replace(code,"    info.body = g_body;","""    info.body = g_body;
-    if (party_active.load() && !party_model_copy(info.user,info.body,g_user_key,g_player_key)) {
+    if (party_active.load() && !party_model_copy(info.user,info.body,g_user_key,g_player_key,party_choice.model)) {
         static std::atomic<bool> warned{false};
-        if (!warned.exchange(true)) log::warn("Damiane template rejected: incompatible player/body records");
+        if (!warned.exchange(true)) log::warn("Companion template rejected: incompatible player/body records");
         return std::nullopt;
     }""")
-    code=_replace(code,"return g_generation.load(); }","""const auto gen=g_generation.load();
-    return gen ? gen*2u+unsigned(party_active.load()!=0) : 0u; }""")
+    code=_replace(code,"return g_generation.load(); }","""std::lock_guard lock(g_mutex);
+    return party_choice.generation(g_generation.load()); }""")
     code=_replace(code,"    if (g_last_move.empty() ||","    if (party_active.load() || g_last_move.empty() ||")
     # The writer observes the client's local projections too. Never relearn a
     # guest as the local template or let its body become a local world actor.

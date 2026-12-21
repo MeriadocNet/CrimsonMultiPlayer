@@ -101,6 +101,7 @@ void run_party(const Config& cfg, LocalSource& local, net::RelayTransport& relay
         if (local.snapshot()) {
             pos = local.snapshot()->position;
             rot = local.snapshot()->rotation;
+            if (!host) net::party_pose(*pos,rot);
         }
         out.clear();
         if (!host) {

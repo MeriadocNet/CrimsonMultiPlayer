@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
@@ -24,7 +23,10 @@ internal static class SteamBoot
         "S01" => "S01 未找到账号目录。请先进入单人游戏保存一次并正常退出。",
         "S02" => "S02 无法匹配当前 Steam 账号。请确认已登录并用该账号启动过单人游戏。请勿删除其他账号目录。",
         "S03" => "S03 存档账号目录结构异常，已停止切换。",
-        "S04" => "S04 账号目录有额外文件或重复槽位，已停止切换。",
+        "S04D" => "S04D 本机账号存档目录有非槽位文件夹。请先备份，检查是否有解压或备份目录。",
+        "S04F" => "S04F 本机账号存档目录有额外文件。请先备份并检查，不要删除存档。",
+        "S04N" => "S04N 本机槽位编号重复（如 slot1 和 slot01）。请先备份并核对。",
+        "S04" => "S04 联机存档或备份槽位异常。请保留原档并联系管理员。",
         "S05" => "S05 存档槽缺少双文件、文件为空或有额外文件。",
         "S06" => "S06 检测到链接或不支持的文件类型。",
         "S07" => "S07 上次单人档恢复未确认。请先退出并保留备份。",
@@ -92,83 +94,85 @@ internal static class SteamBoot
         return Encoding.Unicode.GetBytes(string.Join('\n',parts));
     }
 
-    // CCE Barber is the one compatible ASI included by the portable DMM installer.
-    internal const string CceBarber="866A89C16E435EB767E03CC07E22120D599A6F4589FA393CBC1043497848FD35";
-    internal static bool VerifiedBarber(string path)
+    // Only direct loader inputs and active DMM mappings. Never walk a mod library.
+    internal static string[] ModWarnings(string bin)
     {
-        var info=new FileInfo(path);
-        if(!info.Name.Equals("CharacterCreator.asi",StringComparison.OrdinalIgnoreCase) || !info.Exists ||
-           info.Length!=3090944 || (info.Attributes&FileAttributes.ReparsePoint)!=0) return false;
-        using var input=info.OpenRead();
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input))==CceBarber;
+        var warnings=new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool dmm=false;
+        foreach(string folder in new[]{"","scripts","plugins","asi"})
+        {
+            string directory=Path.Combine(bin,folder);
+            try
+            {
+                if(!Directory.Exists(directory) ||
+                   (File.GetAttributes(directory)&FileAttributes.ReparsePoint)!=0) continue;
+                foreach(string file in Directory.EnumerateFiles(directory,"*",SearchOption.TopDirectoryOnly))
+                {
+                    string ext=Path.GetExtension(file).ToLowerInvariant();
+                    if(ext is not (".asi" or ".addon64") && !(folder=="plugins" && ext==".dll")) continue;
+                    switch(Path.GetFileName(file).ToLowerInvariant())
+                    {
+                        case "crimsoncoop.asi": case "charactercreator.asi": continue;
+                        case "dmmruntime.asi": dmm=true; continue;
+                    }
+                    warnings.Add(Path.Combine("bin64",folder,Path.GetFileName(file)));
+                }
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+            { warnings.Add("无法读取 "+Path.Combine("bin64",folder)); }
+        }
+        if(dmm)
+        {
+            try
+            {
+                var path=Path.Combine(bin,"dmm","manifest.tsv");
+                if(File.Exists(path) && (File.GetAttributes(Path.GetDirectoryName(path)!)&FileAttributes.ReparsePoint)==0 &&
+                   (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0)
+                {
+                    foreach(string line in File.ReadLines(path))
+                    {
+                        if(line.Split('\t') is not ["file",var key,var source]) continue;
+                        if(Path.GetExtension(key).ToLowerInvariant() is not
+                            (".asi" or ".addon64" or ".dll" or ".paz" or ".papgt" or ".paac" or ".dds" or
+                             ".pabc" or ".pac" or ".pac_xml" or ".pappt" or ".prefab" or ".xml")) continue;
+                        // Inspect only the manifest text. Never open paths supplied by a mod.
+                        var parts=source.Split(['\\','/'],StringSplitOptions.RemoveEmptyEntries);
+                        int index=Array.FindLastIndex(parts,p=>p.Equals("mods",StringComparison.OrdinalIgnoreCase));
+                        if(index<0 || index+2>=parts.Length) continue;
+                        var mod=parts[index+1];
+                        if(mod.ToLowerInvariant() is "crimsonmultiplayer" or "character creator enhanced - barber"
+                            or "character creator enhanced" or "charactercreator") continue;
+                        warnings.Add("DMM · mods\\"+mod);
+                    }
+                }
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+            { warnings.Add(@"无法读取 bin64\dmm\manifest.tsv"); }
+        }
+        return warnings.ToArray();
     }
-    // DMM 5.6.5 routes CCE through files outside the game. Pin the ordered
-    // virtual paths and actual bytes, independent of the Steam library drive.
-    internal static bool VerifiedDmm(string bin)
+
+    internal static Form ConflictPage(string[] warnings)
     {
-        var runtime=new FileInfo(Path.Combine(bin,"DmmRuntime.asi"));
-        if(!runtime.Exists || runtime.Length!=353280 || (runtime.Attributes&FileAttributes.ReparsePoint)!=0 ||
-           !VerifiedBarber(Path.Combine(bin,"CharacterCreator.asi"))) return false;
-        using(var input=runtime.OpenRead())
-            if(Convert.ToHexString(SHA256.HashData(input))!="24492C923CF2E64F6868B1911705DA7F424EA05FD3F3F3C203BB1FC678B84A16") return false;
-        var manifest=new FileInfo(Path.Combine(bin,"dmm","manifest.tsv"));
-        if(!manifest.Exists || manifest.Length>4_000_000 || (manifest.Attributes&FileAttributes.ReparsePoint)!=0) return false;
-        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var reader=manifest.OpenText();
-        if(reader.ReadLine()!="# Written by DMM. The runtime plugin (DmmRuntime.asi) serves these files to the game." ||
-           reader.ReadLine()!="dmm-runtime\t1" ||
-           reader.ReadLine()!="build\t0200070003000100000006000000646c635f30311000000048a5b8b0\t326183832") return false;
-        long total=0;
-        for(int i=0;i<2924;i++) {
-            var fields=reader.ReadLine()?.Split('\t');
-            if(fields is not ["file",var key,var path] || !Path.IsPathFullyQualified(path) ||
-               path.StartsWith('\\') || path.StartsWith('/') || path.AsSpan(2).Contains(':') ||
-               new DriveInfo(Path.GetPathRoot(path)!).DriveType!=DriveType.Fixed) return false;
-            var data=new FileInfo(path);
-            if(!data.Exists || (data.Attributes&FileAttributes.ReparsePoint)!=0 ||
-               data.Length>8_000_000 || (total+=data.Length)>200_000_000) return false;
-            hash.AppendData(Encoding.UTF8.GetBytes(key+"\n"));
-            using var file=data.OpenRead();
-            hash.AppendData(SHA256.HashData(file));
-        }
-        return reader.ReadLine()==null && Convert.ToHexString(hash.GetHashAndReset())==
-            "AAD8C52690EF506873EB24C201D93CE4576C62DA96DFFA30D1B9D978231832B7";
+        var dialog=new Form { FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false };
+        Style.Theme(dialog,"联机 MOD 兼容性检查",new Size(560,340));
+        dialog.StartPosition=FormStartPosition.CenterParent;
+        dialog.Padding=new Padding(20,12,20,18);
+        var cancel=Style.ActionButton("取消加入");
+        var proceed=Style.ActionButton("已确认无冲突，继续游戏",true);
+        cancel.DialogResult=DialogResult.Cancel;
+        proceed.DialogResult=DialogResult.OK;
+        dialog.AcceptButton=dialog.CancelButton=cancel;
+        var list=new TextBox { Multiline=true,ReadOnly=true,WordWrap=false,ScrollBars=ScrollBars.Both,
+            Dock=DockStyle.Fill,TabStop=false,BackColor=Style.Ground,ForeColor=Style.Ink,Lines=warnings };
+        dialog.Controls.Add(Style.Rows(
+            (44,Style.TextLabel("以下项目可能与联机冲突",Style.Gold,13,true)),
+            (0,list),
+            (64,Style.TextLabel("建议先禁用不兼容的模组。继续可能导致不同步或游戏崩溃。确认仅对本次加入有效。")),
+            (50,Style.Cols((160,cancel),(12,new Panel()),(0,proceed)))));
+        return dialog;
     }
-    internal static bool HasOtherMods(string bin)
-    {
-        var root=Directory.GetParent(bin)!.FullName;
-        foreach(var file in Directory.EnumerateFiles(bin))
-        {
-            if(Path.GetExtension(file).Equals(".asi",StringComparison.OrdinalIgnoreCase) &&
-               !Path.GetFileName(file).Equals("CrimsonCoop.asi",StringComparison.OrdinalIgnoreCase) && !VerifiedBarber(file) &&
-               !(Path.GetFileName(file).Equals("DmmRuntime.asi",StringComparison.OrdinalIgnoreCase) && VerifiedDmm(bin))) return true;
-            if(file.EndsWith(".addon64",StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        var probes=new[]{"scripts","plugins","mods","asi","dmm_mods"};
-        foreach(var path in probes.Select(p=>Path.Combine(bin,p)).Append(Path.Combine(root,"mods")))
-        {
-            if(!Directory.Exists(path)) continue;
-            var options=new EnumerationOptions { RecurseSubdirectories=true, MaxRecursionDepth=6,
-                AttributesToSkip=FileAttributes.ReparsePoint, IgnoreInaccessible=false };
-            foreach(var file in Directory.EnumerateFiles(path,"*",options))
-                if(Path.GetExtension(file).ToLowerInvariant() is ".asi" or ".dll" or ".addon64" or ".paz" or ".papgt")
-                    return true;
-        }
-        foreach(var line in StockMeta)
-        {
-            var path=Path.Combine(root,"meta",line.Key);
-            if(!File.Exists(path)) continue;
-            using var file=File.OpenRead(path);
-            if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file))!=line.Value) return true;
-        }
-        return false;
-    }
-    private static readonly Dictionary<string,string> StockMeta=new(){
-        ["0.papgt"]="2B0C47A2E957170CB5D27EDB071BC8A764C14C3EA83A74600D926BE3740A89D9",
-        ["0.paver"]="43B1C7BA3286357D67D226A6315A9B9073B38FE1594BEC974E6B82C31EB2E8E0",
-        ["0.pathc"]="ABFA17E1598AF698DEBCADBA56AAA6D2C9B2E1BDE12498DE9ACF20E48A05DCEE",
-        ["0.papk"]="E90DA875C27B10C3E89438977EE4C57EDA301E828F19362624B2CEDA8471B9B9",
-    };
+
     [DllImport("kernel32.dll")]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out uint pid);
     internal static async Task ServeGrant(uint pid,string grant,CancellationToken token)
@@ -202,8 +206,18 @@ internal static class SteamBoot
             Process? job=null;
             try
             {
-                if(!retry && await Task.Run(()=>HasOtherMods(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..")))))
-                    return "检测到其他 MOD 或未验证的挂载。请在 DMM 核对 CCE Barber 9.1.51，关闭其他模组和 Equip All Armor。";
+                if(!retry && !login!.ConfirmedMods)
+                {
+                    var warnings=await Task.Run(()=>ModWarnings(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,".."))));
+                    if(warnings.Length!=0)
+                    {
+                        using var dialog=ConflictPage(warnings);
+                        if(dialog.ShowDialog(login!)!=DialogResult.OK)
+                            return "已取消加入。请核对模组后重试。";
+                        if(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()>=deadline)
+                            return "本次启动已超时，请重新启动游戏。";
+                    }
+                }
                 var dir=await Task.Run(ModRuntime.Ensure);
                 var start=new ProcessStartInfo(Path.Combine(dir,"python.exe")) {
                     WorkingDirectory=dir,UseShellExecute=false,RedirectStandardOutput=true,

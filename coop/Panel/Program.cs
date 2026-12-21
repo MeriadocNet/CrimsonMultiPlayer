@@ -577,7 +577,7 @@ internal sealed partial class MainWindow : Form
         else if (Visible)
         {
             if(surface==null) radar.UpdateMap(state, me);
-            roster.UpdateList(state, me,bridge.HostPing);
+            roster.UpdateList(bridge.ForRoster(state), me,bridge.HostPing);
         }
         foreach (var line in state?.Lines ?? [])
         {

@@ -16,9 +16,15 @@ internal sealed class SteamModeForm : Form
         BackColor = Style.Ground, ForeColor = Style.Ink,
         Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = Padding.Empty
     };
+    private readonly CheckBox confirmed = new()
+    {
+        Text = "已确认无冲突，继续游戏",
+        ForeColor = Style.Ink, Dock = DockStyle.Fill, Margin = Padding.Empty, Cursor = Cursors.Hand
+    };
+    internal bool ConfirmedMods => confirmed.Checked;
     private readonly CheckBox cloud = new()
     {
-        Text = "已关闭 Steam 云同步，同意临时切换存档并在退出后恢复单人档",
+        Text = "已确认关闭 Steam 云同步",
         ForeColor = Style.Ink, Dock = DockStyle.Fill, Margin = Padding.Empty, Cursor = Cursors.Hand
     };
     private readonly Label countdown = Style.TextLabel("", Style.Gold, align: ContentAlignment.MiddleRight);
@@ -86,6 +92,7 @@ internal sealed class SteamModeForm : Form
         nickname.TextChanged += (_,_)=>password.Clear();
         address.TextChanged += Edited;
         nickname.TextChanged += Edited;
+        confirmed.CheckedChanged += (_, _) => ResetIdle();
         cloud.CheckedChanged += (_, _) => { join.Enabled = cloud.Checked && !busy; ResetIdle(); };
         join.Enabled = false;
         solo.Click += (_, _) => Finish(DialogResult.Cancel);
@@ -110,8 +117,8 @@ internal sealed class SteamModeForm : Form
         joinFrame.Padding = new Padding(1);
         joinFrame.Margin = new Padding(6, 3, 0, 3);
         Controls.Add(Style.Rows((44, heading),
-            (40, Style.TextLabel("默认服务器为新角色提供初始存档。单人档自动备份，联机进度在退出后回传。", Style.Subtle,9.5f)),
-            (226, fields), (42, cloud), (0, Style.Cols((0, message), (94, retry))),
+            (40, Style.TextLabel("加入时备份并临时切换存档，退出后恢复单人档并回传进度。右侧确认仅跳过 MOD 提示。", Style.Subtle,9.5f)),
+            (226, fields), (42, Style.Cols((0, cloud), (0, confirmed))), (0, Style.Cols((0, message), (94, retry))),
             (54, Style.Cols((0, solo), (0, joinFrame)))));
         timer.Tick += (_, _) => TickIdle();
         ResumeLayout(true);
@@ -195,7 +202,7 @@ internal sealed class SteamModeForm : Form
             return;
         }
         timer.Stop();
-        password.Enabled=false;
+        confirmed.Enabled=password.Enabled=false;
         busy = true;
         address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = join.Enabled = retry.Enabled = false;
         countdown.Text = "请稍候";
@@ -205,7 +212,8 @@ internal sealed class SteamModeForm : Form
         try { error = await prepare(server, name, uploadOnly); }
         catch (Exception) { error = "准备失败，请检查连接后重试。"; }
         busy = false;
-        password.Enabled=true;
+        confirmed.Checked=false;
+        confirmed.Enabled=password.Enabled=true;
         if (error == null && !uploadOnly) { Finish(DialogResult.OK); return; }
         address.Enabled = nickname.Enabled = saved.Enabled = cloud.Enabled = solo.Enabled = retry.Enabled = true;
         join.Enabled = cloud.Checked;

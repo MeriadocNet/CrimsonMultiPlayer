@@ -14,7 +14,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly: AssemblyTitle("CrimsonCoop 联机 MOD 管理器")]
-[assembly: AssemblyVersion("1.0.1.4090")]
+[assembly: AssemblyVersion("0.2.2.4090")]
+[assembly: AssemblyInformationalVersion("0.2.2-4090 (Pending testing)")]
 
 public class Receipt {
  public string Format {get;set;}
@@ -101,12 +102,15 @@ static class Setup {
     var record=Path.Combine(folder,"installed.sha256");
     var meta=Path.Combine(folder,"mod.json");
     var title="{\"modinfo\":{\"title\":\"CrimsonMultiPlayer\",\"author\":\"MeriadocNet\",\"version\":\"1.0.1.4090\",\"description\":\"Multiplayer for 4090. Requires the matching CoopPanel installation.\"}}";
+    var previousTitle=title;
+    var campTitle=title.Replace("1.0.1.4090","0.2.1.4090");
+    title=title.Replace("1.0.1.4090","0.2.2.4090");
     bool present=Directory.Exists(folder);
     if(present){
        Safe(folder);
        Require(File.Exists(record)&&new FileInfo(record).Length<=128&&Hash(plugin)==File.ReadAllText(record).Trim()
-          &&File.ReadAllText(meta)==title&&Directory.GetFileSystemEntries(folder).Length==3,"DMM 联机目录已变更，保留原文件。");
-       if(!remove&&Hash(plugin)==Release.Files["CrimsonCoop.asi"])return;
+          &&new[]{title,campTitle,previousTitle}.Contains(File.ReadAllText(meta))&&Directory.GetFileSystemEntries(folder).Length==3,"DMM 联机目录已变更，保留原文件。");
+       if(!remove&&Hash(plugin)==Release.Files["CrimsonCoop.asi"]&&File.ReadAllText(meta)==title)return;
     }
     var work=Path.Combine(root,".coop-"+Guid.NewGuid().ToString("N"));
     var prior=work+"-previous";
@@ -293,12 +297,12 @@ class Manager:Form {
     Controls.Add(l);return l;
  }
  public Manager(){
-    Text="CrimsonCoop  ·  联机 MOD 管理器";
+    Text="CrimsonMultiPlayer 0.2.2  ·  联机 MOD 管理器（待测试）";
     Font=new Font("Microsoft YaHei UI",10);AutoScaleMode=AutoScaleMode.Dpi;
     ClientSize=new Size(640,462);BackColor=Color.FromArgb(25,30,37);
     StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
     var gold=Color.FromArgb(235,197,129);var slate=Color.FromArgb(61,73,88);
-    Caption("CRIMSON COOP     /     STEAM   4090",24,10,gold);
+    Caption("CRIMSON COOP     /     STEAM   4090     /     0.2.2   待测试",24,10,gold);
     Caption("红色沙漠   联机 MOD",55,20,Color.White);
     Caption("Steam 游戏目录",120,10,Color.LightGray);
     paths.SetBounds(32,158,465,34);paths.DropDownStyle=ComboBoxStyle.DropDownList;paths.DropDownWidth=600;

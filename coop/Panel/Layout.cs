@@ -367,7 +367,7 @@ internal sealed partial class MainWindow
 
     private Control PartyControls()
     {
-        heroes.Items.AddRange(["角色偏好","克里夫","达米安","翁卡"]);
+        heroes.Items.AddRange(["角色偏好","克里夫","德米安","翁卡"]);
         heroes.SelectedIndex=0;
         heroes.SelectionChangeCommitted+=(_,_)=>{
             if(heroes.SelectedIndex>0) bridge.Request(new(Guid.NewGuid(),Character:heroes.SelectedIndex));

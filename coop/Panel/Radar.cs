@@ -178,9 +178,11 @@ internal sealed class Roster : ScrollableControl
             bool self = member.Id == state.Self;
             int ms=member.Id==0 ? hostPing : member.PingMs ?? -1;
             int right=LogicalToDeviceUnits(68);
-            var hero=member.ActiveHero==1 ? " · 克里夫" : member.ActiveHero==2 ? " · 德米安" :
-                member.HeroRecord.HasValue ? " · 角色待确认" :
-                member.CharacterChoice switch {1=>" · 偏好克里夫",2=>" · 偏好达米安",3=>" · 偏好翁卡",_=>""};
+            var hero=member.ActiveHero switch {
+                1=>" · 克里夫",2=>" · 德米安",3=>" · 翁卡",
+                _ when member.HeroRecord.HasValue=>" · 角色待确认",
+                _=>member.CharacterChoice switch {1=>" · 偏好克里夫",2=>" · 偏好德米安",3=>" · 偏好翁卡",_=>""}
+            };
             Print($"{member.Name}{(self ? "  (我)" : "")}{hero}",0,Map.ColorFor(member.Id,state.Self),right);
             TextRenderer.DrawText(e.Graphics, ms<0 ? "—" : $"{ms} ms",Font,
                 new Rectangle(ClientSize.Width-right,y,right,LineHeight/2),

@@ -121,10 +121,12 @@ class _Game:
         self.api.handle_close(self.handle)
 
 
-def _slot_set(folder, *, profile=False):
+def _slot_set(folder, *, profile=False, desktop=False):
     """Require one complete, bounded save pair per slot, with unambiguous indices."""
     identity = slots._directory(folder)
     names = {p.name for p in folder.iterdir()}
+    if desktop:
+        names = slots._desktop_entries(folder, names)
     if profile and slots._AUTO in names:
         slots._stat(folder / slots._AUTO)
         names.remove(slots._AUTO)
@@ -241,7 +243,7 @@ class Swap:
         target = self.desktop / self.account
         for name in copied:
             slots._move(incoming / name, target / name)
-        _require(_slot_set(target, profile=True) == (self._account_id, copied), "handoff_changed")
+        _require(_slot_set(target, desktop=True) == (self._account_id, copied), "handoff_changed")
         pending = self.run / "preparing.flag"
         with pending.open("xb") as stream:
             stream.write(b"ready")

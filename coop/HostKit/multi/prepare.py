@@ -33,6 +33,8 @@ def transform_link(net):
     api = once(api, "    uint32_t announced_generation_ = 0;", """    std::vector<uint8_t> peer_look_;
     bool look_pending_=false;
     uint32_t announced_generation_ = 0;""")
+    api = once(api, "    uint32_t pin_ms_ = 0;", """    uint32_t pin_ms_ = 0;
+    uint32_t pin_visible_ms_ = 0;""")
     header.write_text(api, "utf-8")
     path = net / "coop.cpp"
     code = path.read_text("utf-8")
@@ -127,12 +129,17 @@ def transform_link(net):
     # still a player and must send their character, irrespective of role.
     code = once(code, "    } else if (last_remote_states_ && now_ms - last_remote_ms_ < 2000) {",
                 "    } else if ((!multi() || peer_slot_ != 0) && last_remote_states_ && now_ms - last_remote_ms_ < 2000) {")
-    # pin_wanted_ms_ is the last *position* sample time on player links.
-    # A chat/event packet must not keep a stale target alive.
+    # Consume this frame's position count before applying the silence deadline.
+    # Keep the regular pin path at its original call site.
+    code = once(code, "    update_map_pin(connected, now_ms);",
+                "    if (!player_pair()) update_map_pin(connected, now_ms);")
     code = once(code,"        last_remote_states_ = session_.stats().remote_states;", """        last_remote_states_ = session_.stats().remote_states;
         if (player_pair()) pin_wanted_ms_ = now_ms;""")
+    code = once(code, "    if (puppet_spawned() && now_ms - last_remote_ms_ > kRemoteSilenceMs) {",
+                """    if (player_pair()) update_map_pin(connected, now_ms);
+    if (puppet_spawned() && now_ms - last_remote_ms_ > kRemoteSilenceMs) {""")
     code = once(code,"        last_remote_states_ = 0;", """        last_remote_states_ = 0;
-        pin_owner_ = pin_ms_ = pin_wanted_ms_ = 0;""")
+        pin_owner_ = pin_ms_ = pin_wanted_ms_ = pin_visible_ms_ = 0;""")
     code = once(code,"    if (!map_pin_ || !g_ready) return;", """    if (!map_pin_ || !g_ready) return;
     if (player_pair()) {
         // Native tracking supplies the edge bearing and range. Keep the
@@ -148,11 +155,15 @@ def transform_link(net):
                    (p.x!=0 || p.y!=0 || p.z!=0);
         };
         const bool ready=owner && state && valid(state->pos);
-        if (pin_owner_ && (!ready || pin_owner_!=owner)) {
+        // Missing actor reads are transient. Respect explicit hide, loading,
+        // peer departure, a changed owner and the network deadline immediately.
+        if (pin_owner_ && (!visible || (owner && owner!=pin_owner_) ||
+                           (!ready && now_ms-pin_visible_ms_>=1200))) {
             puppet_map_pin(pin_owner_,std::nullopt);
             pin_owner_=0;
         }
         if (!ready) return;
+        pin_visible_ms_=now_ms;
         auto target=state->pos;
         auto squared=[](const proto::Vec3& a,const proto::Vec3& b) {
             const float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
@@ -162,10 +173,12 @@ def transform_link(net):
             squared(*actor,target)<=4.f) target=*actor;
         const auto age=now_ms-pin_ms_;
         const auto delta=squared(pin_pos_,target);
-        // Keep removal + creation together. Bound UI churn for 15 peers.
-        if (pin_owner_ && age<10000 && (delta<0.25f || (delta<2500.f && age<500))) return;
+        // The native UI accepts a new position for the same tracking ID.
+        // Reassert it after a HUD rebuild, which can replay the first position.
+        // Never destroy a live icon to move or refresh it.
+        if (pin_owner_ && age<1000 && (delta<0.25f || (delta<2500.f && age<500))) return;
         if (!pin_owner_) log::info("Native party tracker enabled for slot {}",peer_slot_);
-        puppet_map_pin(owner,target,pin_owner_!=0);
+        puppet_map_pin(owner,target,/*replace=*/false);
         pin_owner_=owner;
         pin_pos_=target;
         pin_ms_=now_ms;

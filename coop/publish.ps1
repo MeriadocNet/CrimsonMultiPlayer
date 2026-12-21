@@ -27,7 +27,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     python -I -B "$root\tools\package_mod_runtime.py"
     if (!$? -or !(Test-Path -LiteralPath "$root\.work\mod-runtime.zip")) { throw 'Failed to build the embedded guest runtime.' }
-    cmake -S Native -B $build -G 'Visual Studio 17 2022' -A x64
+    cmake -S Native -B $build -G 'Visual Studio 17 2022' -A x64 -DCOOP_CAMP_TRACE=ON
     cmake --build $build --config Release --parallel 4
     ctest --test-dir $build -C Release --output-on-failure
     $options = @('-p:PublishSingleFile=true','-p:EnableCompressionInSingleFile=true',

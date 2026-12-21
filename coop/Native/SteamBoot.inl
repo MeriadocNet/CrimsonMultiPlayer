@@ -5,7 +5,7 @@ static fs::path guestModule;
 static bool localTrial{};
 static fs::path activeSlots;
 static JoinMode activeMode{};
-constexpr wchar_t GuestDigest[]=L"8ac6fcf3d32d2c2dd531f37c22416aa70c105f44f462773806a8e840403654bc";
+constexpr wchar_t GuestDigest[]=L"57f249b7fd91724a6bb11cab85345201571f0d2871c740bab80812d6c274558e";
 
 std::wstring env(const wchar_t* key) {
     wchar_t value[1024]{};

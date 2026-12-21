@@ -1,3 +1,32 @@
+## v0.2.2-4090 · 翁卡角色切换 / Oongka switching
+
+**Windows x64 · 游戏 1.0.0.4090 · 预发布**
+
+- 通过游戏原有的角色菜单切换已解锁的翁卡。修复德米安和翁卡互切时沿用旧模型的问题。读档和切换后，MOD 根据角色归属与实际位置确认当前伙伴，更新模型、位置、朝向、动作和玩家列表。游戏原有的解锁与场景限制仍然生效。
+- 修复大地图上其他玩家移动时反复删除和重建箭头导致的闪烁。继续使用原生标记。
+- 缩小 MOD 冲突检查范围。在确认 Steam 云同步已关闭的选项旁增加“已确认无冲突，继续游戏”。该选项只用于已核实的误报，存档保护仍生效。多账号存档切换仅处理当前账号，并细分 S04 提示。
+
+**如何更新**　正常退出游戏，等待存档上传和个人档恢复，备份存档并关闭该游戏的 Steam 云同步。用过 `CampSync-R9-Client` 切换包的玩家先运行该目录的 `2-Restore.cmd`，再用新安装器更新。使用旧一键安装器的玩家可以直接更新。
+
+- **CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe** 适用于首次安装与更新，包含联机面板、DMM 和 CCE Barber 导入包。按安装器提示在 DMM 中应用。
+- **CrimsonCoop.asi** 供已有匹配的 0.2.2 面板、运行组件和安装记录的玩家使用。首次安装或跨版本升级请使用安装器。
+- 推荐服主和玩家同步升级。连接旧服时，本机可显示自己为翁卡，其他玩家可能看到“角色待确认”。
+
+**验证范围**　采样回放识别出德米安 → 翁卡 → 德米安 → 翁卡。离线角色同步、16 客户端本机联调、存档和安装器测试通过。另一台电脑上的实际模型与地图显示仍待实机确认。包中不含存档。
+
+### English
+
+**Windows x64 · Crimson Desert 1.0.0.4090 · Prerelease**
+
+- Switch to an unlocked Oongka through the game's character menu. The MOD checks ownership and position after loading or switching, refreshes the model between Damiane and Oongka, and updates movement, facing, actions and the roster. Normal story and scene restrictions still apply.
+- Fixed repeated recreation of moving player arrows on the native world map. Narrowed MOD conflict checks and added a confirmation option for verified false positives next to the Steam Cloud checkbox. Save protections remain active. Multi-account handling now isolates the selected account and gives more specific S04 messages.
+
+**Upgrade**　Exit normally, wait for uploads and save restoration, back up your saves and disable Steam Cloud for this game. If you used the `CampSync-R9-Client` switch package, run its `2-Restore.cmd` first. Previous one-click installations can update directly.
+
+Use **CrimsonMultiPlayer-0.2.2-4090-DMM-Setup.exe** for installation or upgrades. It includes the panel, DMM and a CCE Barber import archive. Use **CrimsonCoop.asi** alone only with matching 0.2.2 components and an existing installation record. Update both the host and clients for roster support. Older hosts can leave the character unidentified for other players.
+
+Trace replay confirmed Damiane → Oongka → Damiane → Oongka. Offline synchronization, 16 loopback clients, save handling and installer checks passed. Remote model rendering and map behavior still need a live multiplayer test. No saves are included.
+
 ## v0.2.1-4090 · 待测试 / Pending testing
 
 **仅供已有 v0.2.0-4090 的私人测试服和配套客户端升级。** 两端都需更新。游戏在本地扣除物品，服务端按资源点累加食物、木材和矿石，向客户端下发余额和累计捐赠量。背包和个人仓库保持独立。测试配置接受已登录客户端报告的增量，单次上限 10000，无法独立核实扣除。仅邀请可信玩家。

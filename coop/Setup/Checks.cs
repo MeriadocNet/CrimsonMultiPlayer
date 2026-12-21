@@ -23,6 +23,15 @@ class Checks {
       Setup.SyncPlugin(root,false);
       var plugin=Path.Combine(root,"mods","CrimsonMultiPlayer","CrimsonCoop.asi");
       Assert(Setup.Hash(plugin)==Release.Files["CrimsonCoop.asi"]);
+      var meta=Path.Combine(Path.GetDirectoryName(plugin),"mod.json");
+      var current=File.ReadAllText(meta);
+      Assert(current.Contains("0.2.2.4090"));
+      foreach(var previous in new[]{"1.0.1.4090","0.2.1.4090"}){
+        File.WriteAllText(meta,current.Replace("0.2.2.4090",previous));
+        Setup.SyncPlugin(root,false);
+        Assert(File.ReadAllText(meta)==current);
+      }
+      Console.WriteLine("PASS previous DMM metadata upgrade to 0.2.2");
       Setup.SyncPlugin(root,true);
       Assert(!File.Exists(plugin));
       Console.WriteLine("PASS DMM multiplayer ASI install, hash, reuse and removal");

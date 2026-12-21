@@ -77,6 +77,21 @@ def _inventory(backup, *, flexible=False):
     return expected
 
 
+def _desktop_entries(account, names):
+    # Shell metadata stays in place. Never include it in a backup or guest profile.
+    names = set(names)
+    for name in sorted(names):
+        if name.casefold() in {"desktop.ini", "thumbs.db", ".ds_store", _AUTO}:
+            _stat(account / name)
+            names.remove(name)
+        elif not _SLOT.fullmatch(name):
+            is_dir = stat.S_ISDIR((account / name).lstat().st_mode)
+            _stat(account / name, is_dir)
+            raise ValueError("desktop_extra_dir" if is_dir else "desktop_extra_file")
+    _require(len({int(n[4:]) for n in names}) == len(names), "desktop_duplicate")
+    return names
+
+
 def _layout(save, *, initial=False, flexible=False, selected=None):
     _directory(save)
     names = {p.name for p in save.iterdir()}
@@ -104,7 +119,8 @@ def _layout(save, *, initial=False, flexible=False, selected=None):
         _stat(account / _AUTO)
     elif initial:
         raise ValueError("missing_cloud_marker")
-    slots = children - {_AUTO}
+    slots = (_desktop_entries(account, children) if flexible and selected is not None
+             else children - {_AUTO})
     _require(all(_SLOT.fullmatch(s) for s in slots)
              and len({int(s[4:]) for s in slots}) == len(slots), "account_layout")
     for name in slots:
