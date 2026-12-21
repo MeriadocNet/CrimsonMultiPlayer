@@ -15,7 +15,7 @@
 #### 有 DLC，加入默认服新世界
 
 1. 用有许可的账号在 Steam 安装并启用 `dlc_01`，确认游戏版本仍是 4090。
-2. 下载 [CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe][newworld]。已装旧版 0.2.2 的玩家也请用此包更新，新版内置新世界模板的校验值。
+2. 下载 [CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe][newworld]。文件名沿用 R2。请核对发布页的 SHA-256，已装旧版 0.2.2 的玩家也请用本次修复版更新。
 3. 按下方步骤安装，从 Steam 启动，在「选择游戏模式」中保留默认地址，点击「多人联机」。
 
 #### 无 DLC，加入本体世界
@@ -31,7 +31,7 @@
 1. 备份存档并关闭本游戏的 Steam 云同步。用当前账号在单人模式至少保存一次，再正常退出。使用过 R9 切换包的玩家请先按[迁移说明](CHANGELOG.md)恢复。
 2. 运行上面选定的安装器。它能自动识别 Steam 目录，支持安装、更新和卸载。首次安装请在 DMM 中导入附带的 CCE 压缩包，启用并应用。若已有其他加载器，按兼容性提示操作，勿直接覆盖 `winmm.dll`。
 3. **仅自建服**需要向可信服主索取模板摘要文件。保留原文件名，放入 `%LOCALAPPDATA%\CrimsonCoop\TrustedStarters`，若目录不存在请新建。文件名为服务器证书的 SHA-256 加 `.sha256`，内容是模板的 SHA-256。请勿误用安装器的校验文件。默认服只使用内置摘要。
-4. 从 Steam 启动，填写服务器地址、用户名和联机专用密码，勾选「已确认关闭 Steam 云同步」，点击「多人联机」。老玩家请用原电脑和原昵称。服务器没有该角色时会下发模板，有角色时会加载独立联机进度。默认服迁移已有角色的本篇 40 条主线前会先备份。若出现个人档覆盖提示，请取消并退出。
+4. 从 Steam 启动，填写服务器地址、用户名和联机专用密码，勾选「已确认关闭 Steam 云同步」，点击「多人联机」。老玩家请用原电脑和原昵称。服务器没有该角色时会下发模板，有角色时会加载独立联机进度。默认服会先备份需要迁移的联机档，再将 296 项冒险任务和 4,068 项子目标标为完成，含 DLC。正常退出后回传。备份在 `%LOCALAPPDATA%\CrimsonCoop\Mod\QuestBackups`。仅更新联机任务记录，保留个人单人档。若出现个人档覆盖提示，请取消并退出。
 5. 主菜单按 **F8** 切换面板。正常退出，等待进度上传和单人档恢复完成，勿强制结束辅助进程。若提示补传，请先处理待上传进度。
 
 ### 服务器换档后仍提示待回传
@@ -65,7 +65,7 @@ Unofficial experimental multiplayer MOD for **Crimson Desert 1.0.0.4090**, Windo
 #### With DLC · Join the new default world
 
 1. Install and enable `dlc_01` through Steam using an account that owns it. Check that the game is still on build 4090.
-2. Download [CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe][newworld]. Update with this package even if the original 0.2.2 MOD is already installed. This build recognizes the new starter template.
+2. Download [CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe][newworld]. The R2 filename is unchanged. Verify the SHA-256 on the release page. Install this fix even if you already have 0.2.2.
 3. Follow the installation steps below. Launch from Steam, keep the default address in the mode selector and choose **Multiplayer** (`多人联机`).
 
 #### Without DLC · Join a base-game world
@@ -81,7 +81,7 @@ Players who own the DLC can also join base-game worlds. If a self-hosted world r
 1. Back up your saves, disable Steam Cloud for this game, save at least once in single player with the current account and exit normally. If you used the R9 switch package, follow the [restore instructions](CHANGELOG.md) first.
 2. Run the installer selected above. It detects Steam libraries and supports install, update and uninstall. On first use, import the bundled CCE archive into DMM, enable it and apply the changes. Follow loader compatibility prompts. Avoid overwriting `winmm.dll` manually.
 3. **Self-hosted servers only.** Obtain the public template checksum file from a trusted operator. Place it unchanged in `%LOCALAPPDATA%\CrimsonCoop\TrustedStarters`, creating the folder if needed. Its name is the SHA-256 of the server certificate plus `.sha256`. Its contents are the template SHA-256. The installer's checksum file serves a different purpose. The default server uses only the built-in checksum.
-4. Launch through Steam. Enter the address, username and dedicated multiplayer password. Confirm Steam Cloud is off and click **Multiplayer**. Returning players should use their original device and nickname. The host sends the starter template for new characters and restores separate progress for existing ones. The default server migration backs up existing characters before updating 40 base story entries. Cancel any unexpected personal save overwrite prompt and exit.
+4. Launch through Steam. Enter the address, username and dedicated multiplayer password. Confirm Steam Cloud is off and click **Multiplayer**. Returning players should use their original device and nickname. The host sends the starter template for new characters and restores separate progress for existing ones. For existing characters on the default server, the MOD backs up multiplayer slots that need migration to `%LOCALAPPDATA%\CrimsonCoop\Mod\QuestBackups` and marks 296 adventure quests and 4,068 objectives complete, including DLC. Exit normally to upload. Personal single-player saves are excluded. Cancel any unexpected personal save overwrite prompt and exit.
 5. Press **F8** at the main menu to toggle the panel. Exit normally and let the helper upload progress and restore personal saves. Resolve pending uploads before retrying.
 
 ### Pending upload after a world reset

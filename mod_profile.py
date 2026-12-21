@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 # Public certificate fingerprint of the 4090 room. The hostname and direct
 # IPv4 address negotiate the same feature. Other CD/2 listeners stay compatible.
 STARTER_SERVER = "B5C8F21C01A6475A8B308CA3B97205CCA2EFB952E7F6B6FF9A8116841FACE799"
-STARTER_DIGEST = "B69570888F63463B670BC85E4A83F3381E7DADDA0C5175A68C17EE9FE19FC82C"
+STARTER_DIGEST = "4F3A0A8F41A543A4119EA5B63DAE27B32C0BE19D3A9B9C8DE6598037AF38A6F8"
 
 
 def bind_root():
@@ -182,12 +182,12 @@ def session(request, receive):
         profile = player_files.validate_profile(Path(env["USERPROFILE"]))
         # Only the authenticated pull's new isolated working copy. Never run
         # on the desktop save, retry outbox, or a different server.
-        if (switch and resume and pin == STARTER_SERVER and request.get("story40") is True
+        if (switch and resume and pin == STARTER_SERVER and request.get("adventure296") is True
                 and getattr(client,"starter",None) is None):
-            send(status="story40",run=profile.parent.name)
+            send(status="adventure296",run=profile.parent.name)
             if receive()!="verified":
                 progress._remember_profile()
-                raise Refused("story40")
+                raise Refused("adventure296")
             player_files.validate_profile(profile)
         with room_files(endpoint,room,name) as directory_id:
             if switch and not window_open():

@@ -132,6 +132,55 @@ class ModProfileTests(unittest.TestCase):
         self.assertNotEqual(self.messages[0]["run"],self.messages[2]["run"])
         self.assertEqual(game.wait.call_count,2)
 
+    def test_adventure_migration_only_for_authenticated_existing_character(self):
+        personal = self.local / "Pearl Abyss/CD/save/123/slot102"
+        personal.mkdir(parents=True)
+        for name in ("save.save", "lobby.save"):
+            (personal / name).write_bytes(b"personal")
+        body = b"CDST1"+struct.pack("<II",4,5)+b"seedlobby"
+        self.remote.starter = body+hashlib.sha256(body).digest()
+        self.enterContext(patch.multiple(worker, STARTER_SERVER=PIN, STARTER_DIGEST=digest(self.remote.starter)))
+        self.enterContext(patch.object(worker.steam_slots, "_Game", return_value=Mock(started_ns=time.time_ns())))
+        request = dict(JOIN, steamSlots=True, gamePid=5100, adventure296=True,
+                       deadline=time.time_ns()//1_000_000+45000)
+        def finish():
+            profile = self.active_profile("continue")
+            run = self.root / "SteamSlots" / profile.parent.name
+            (run / "ready-5100.flag").rename(run / "active-5100.flag")
+            return "exit"
+        worker.session(request, finish)
+        self.assertEqual([m["status"] for m in self.messages], ["ready", "saved"])
+        self.remote.starter = None
+        first = self.version
+        def abort():
+            self.assertEqual(self.messages[-1]["status"], "adventure296")
+            self.assertEqual((personal / "save.save").read_bytes(), b"personal")
+            return "cancel"
+        with self.assertRaisesRegex(Refused, "adventure296"):
+            worker.session(request, abort)
+        self.assertEqual(self.version, first)
+        self.assertFalse(self.progress.pending.exists())
+        def migrate():
+            if self.messages[-1]["status"] == "adventure296":
+                self.assertEqual((personal / "save.save").read_bytes(), b"personal")
+                profile, expected, _ = self.progress._receipt(self.progress.pending)
+                self.assertEqual(expected, first)
+                isolated = profile / "AppData/Local/Pearl Abyss/CD/save/123/slot102/save.save"
+                self.assertEqual(isolated.read_bytes(), b"seed")
+                isolated.write_bytes(b"journal updated")
+                return "verified"
+            self.assertEqual((personal / "save.save").read_bytes(), b"journal updated")
+            return finish()
+        worker.session(request, migrate)
+        self.assertNotEqual(first, self.version)
+        self.assertIn(b"journal updated", self.identity.open(self.blob))
+        self.assertEqual((personal / "save.save").read_bytes(), b"personal")
+        self.assertEqual((personal / "lobby.save").read_bytes(), b"personal")
+        self.assertEqual(self.messages[-1], {"status":"saved"})
+        with patch.object(worker, "STARTER_SERVER", "B"*64):
+            worker.session(request, finish)
+            self.assertEqual(self.messages[-2]["status"], "ready")
+
     def test_starter_required_missing_does_not_touch_saves(self):
         self.enterContext(patch.object(worker,"STARTER_SERVER",PIN))
         self.enterContext(patch.object(worker.steam_slots,"desktop_account",return_value="123"))

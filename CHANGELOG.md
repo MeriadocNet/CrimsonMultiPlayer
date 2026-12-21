@@ -1,3 +1,19 @@
+## v0.2.2-4090 · 默认服联机角色任务迁移 / Multiplayer quest migration
+
+**下载** [修复版完整安装器](https://github.com/MeriadocNet/CrimsonMultiPlayer/releases/download/v0.2.2-4090/CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe)。文件名沿用 R2，请用本次发布页的 SHA-256 核对。已装 0.2.2 的玩家也需要更新。独立 `CrimsonCoop.asi` 内容未变。
+
+- 默认服使用新版模板，需要已获许可的 `dlc_01`。关闭本游戏的 Steam 云同步，使用原电脑与原用户名正常加入。新角色从服务器获取模板。
+- 已有角色登录后，MOD 会在需要时备份联机槽，将 296 项冒险任务及 4,068 项子目标标为完成。范围包括本篇 40 项主线、DLC 3 项主线和 253 项势力任务。请正常退出以回传进度。备份保存在 `%LOCALAPPDATA%\CrimsonCoop\Mod\QuestBackups`。
+- 迁移只处理默认服下载的联机角色副本，跳过个人单人档、其他服务器和补传。不会补发奖励或重放剧情，地图事件和挑战仍可能触发。安装包不含存档或 DLC。
+
+### English
+
+Use the [full updated installer](https://github.com/MeriadocNet/CrimsonMultiPlayer/releases/download/v0.2.2-4090/CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe), even if you already installed 0.2.2. The R2 filename is unchanged. Check the SHA-256 on this release. The standalone `CrimsonCoop.asi` is unchanged.
+
+- The default world uses a new starter template and requires licensed `dlc_01`. Disable Steam Cloud for this game and join from the original PC with the original username. New characters receive the server template.
+- On normal login, existing multiplayer slots that need migration are backed up to `%LOCALAPPDATA%\CrimsonCoop\Mod\QuestBackups`. The MOD marks 296 adventure quests and 4,068 objectives complete, covering 40 base story quests, 3 DLC story quests and 253 faction quests. Exit normally to upload the result.
+- Migration applies only to character copies downloaded from the default server. It skips single-player saves, other servers and retry uploads. It grants no rewards and plays no story scenes. Map events and challenges may still trigger. The installer contains no saves or DLC.
+
 ## v0.2.2-4090 · 换档后的待同步进度 / NewWorld R2
 
 - 新安装器 `CrimsonMultiPlayer-0.2.2-4090-NewWorld-R2-Setup.exe` 在「补传」旁增加「清空当前待同步进度」。换档时请核对原服务器、用户名并确认。旧记录仅在本机归档，单人档和服务端数据保持不变。

@@ -246,7 +246,7 @@ internal static class SteamBoot
                 bool retry=action==ProfileAction.Retry;
                 await job.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new{
                     op=retry?"retry":"join",server=address,name,cloudOff=!retry,old,
-                    steamSlots=!retry,story40=!retry,gamePid,deadline,password=login!.Password
+                    steamSlots=!retry,adventure296=!retry,gamePid,deadline,password=login!.Password
                 }));
                 var result=await ReadAsync(job);
                 if(result.GetProperty("status").GetString()=="registered")
@@ -262,15 +262,15 @@ internal static class SteamBoot
                     await Task.Delay(1500);
                	    result=await ReadAsync(job);
                 }
-                if(!retry && result.GetProperty("status").GetString()=="story40"){
+                if(!retry && result.GetProperty("status").GetString()=="adventure296"){
                     var runId=result.GetProperty("run").GetString()??"";
-                    login!.Notice("正在核对本服联机角色，首次迁移会备份并完成本篇 40 条主线。");
+                    login!.Notice("正在核对联机档。首次迁移会备份并完成 296 项冒险任务，包含 DLC。");
                     int changed;
                     try{changed=await Task.Run(()=>StoryMigration.Run(runId));}
                     catch(Exception){
                         await job.StandardInput.WriteLineAsync("cancel");
                         await ReadAsync(job);
-                        return "主线存档校验失败，已取消加入。个人存档和服务端角色未修改。";
+                        return "任务迁移校验失败，已取消加入。个人存档和服务端角色未修改。";
                     }
                     if(changed>0)login!.Notice($"已备份并迁移 {changed} 个联机槽。正常退出后同步。");
                     await job.StandardInput.WriteLineAsync("verified");
